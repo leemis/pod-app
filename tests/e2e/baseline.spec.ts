@@ -4,7 +4,7 @@ test("the make page shows the placeholder in the Clarity layout with no horizont
   await page.goto("/");
 
   await expect(page).toHaveTitle("Notes to Song");
-  await expect(page.getByRole("heading", { level: 1, name: "Notes to Song" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Turn your notes into a song" })).toBeVisible();
   await expect(page.locator(".appbar .brand")).toHaveText("Notes to Song");
 
   // The Clarity tokens and components are loaded, then app.css for layout.
