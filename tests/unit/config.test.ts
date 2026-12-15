@@ -20,7 +20,7 @@ describe("lib/config", () => {
         VERCEL_ENV: "production",
         DATABASE_URL: DB,
         BLOB_STORE_ID: "store",
-        CRON_SECRET: "0123456789abcdef",
+        CRON_SECRET: "x".repeat(16),
         ANTHROPIC_API_KEY: "k",
         ELEVENLABS_API_KEY: "k",
       }),
