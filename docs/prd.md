@@ -27,6 +27,9 @@ Approved 2026-12-14: the founder approved the PRD and the mockup (prd round 6, p
 Tier stop, 2026-12-14. Hosting: the founder already has a provider, Vercel.
 Stack: the founder has none in mind and asked for a recommendation.
 Tier pick, 2026-12-15: the founder chose Simple with the recommended stack (TypeScript, Next.js, Postgres on Neon, Vercel Blob, Claude for takeaways and lyrics, ElevenLabs Eleven Music for the track), on Vercel.
+Settings, 2026-12-15: product name = "Notes to Song" (the working name is now the name).
+Web address: the free vercel.app address Vercel gives the project; the exact name is known once the project is created. A custom domain may replace it later.
+API keys: later. The founder will create the Anthropic and ElevenLabs (paid plan) accounts and paste the keys into Vercel's environment settings before release.
 
 ## Users
 
