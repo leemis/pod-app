@@ -1,5 +1,0 @@
-# A test fixture, not a secret: the CRON_SECRET value "0123456789abcdef" in the
-# STR-0 tests commit, and its copy in the STR-0 review diff. The fixture is
-# now "x".repeat(16); these entries cover the two commits already in history.
-509ad20215b01e2cf10526153c53e282cfcb7d8f:tests/unit/config.test.ts:generic-api-key:23
-751e03fc18345d14b62e0a9a774200a876e375bf:.pod/reports/STR-0-review-20261215T162003Z.diff:generic-api-key:11186
