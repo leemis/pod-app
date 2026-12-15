@@ -7,8 +7,32 @@
 
 .page { max-width: 720px; margin: 0 auto; padding: var(--space-6) var(--space-4) var(--space-7); display: grid; gap: var(--space-5); }
 .page-head { display: grid; gap: var(--space-2); }
+.stack { display: grid; gap: var(--space-3); }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.row-between { justify-content: space-between; }
+
+/* Make form */
+.make-form { display: grid; gap: var(--space-5); min-width: 0; }
+
+/* Notes box */
+textarea.notes { min-height: 240px; resize: vertical; }
+.counter { font-size: var(--text-sm); color: var(--color-ink-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Genre tiles: the mockup's fieldset and legend, without inline styles (rule 33) */
+.genre-group { min-width: 0; margin: 0; padding: 0; border: 0; }
+.genre-group legend { margin-bottom: var(--space-3); padding: 0; }
+.genres { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); margin: 0; padding: 0; border: 0; }
+.genre { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); min-height: calc(var(--size-control) * 2 + var(--space-3)); padding: var(--space-3); border: var(--border-width) solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface); color: var(--color-ink); font-weight: var(--font-weight-medium); text-align: center; cursor: pointer; transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard); }
+.genre input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.genre:hover { background: var(--color-surface-2); }
+.genre:has(input:checked) { background: var(--color-selected); color: var(--color-link); border-color: var(--color-primary); }
+.genre:has(input:focus-visible) { outline: var(--focus-width) solid var(--color-focus); outline-offset: var(--focus-offset); }
+.genre-icon { display: grid; place-items: center; width: var(--size-target); height: var(--size-target); border-radius: var(--radius-pill); background: var(--color-accent); color: var(--color-link); }
 
 @media (max-width: 640px) {
   .page { padding: var(--space-5) var(--space-4) var(--space-6); }
   .appbar { padding: 0 var(--space-3); }
+  .genres { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* On a phone the main action stays in thumb reach while the form scrolls. */
+  .btn-make { position: sticky; bottom: var(--space-3); z-index: 1; }
 }
