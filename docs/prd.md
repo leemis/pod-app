@@ -30,6 +30,7 @@ Tier pick, 2026-12-15: the founder chose Simple with the recommended stack (Type
 Settings, 2026-12-15: product name = "Notes to Song" (the working name is now the name).
 Web address: the free vercel.app address Vercel gives the project; the exact name is known once the project is created. A custom domain may replace it later.
 API keys: later. The founder will create the Anthropic and ElevenLabs (paid plan) accounts and paste the keys into Vercel's environment settings before release.
+Engineering approved 2026-12-15: the founder said "Yes, looks right" to the Simple-tier engineering plan (spec round 4, spec-check round 4). BUG-3 to BUG-6 stay in the backlog.
 
 ## Users
 
