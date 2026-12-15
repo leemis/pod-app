@@ -24,6 +24,9 @@ Change asked 2026-12-14: fix the mockup's two notes boxes whose opening textarea
 
 Approved 2026-12-14: the founder approved the PRD and the mockup (prd round 6, prd-check round 3 pass) with the word "Approved". BUG-1 and BUG-2 stay in the backlog.
 
+Tier stop, 2026-12-14. Hosting: the founder already has a provider, Vercel.
+Stack: the founder has none in mind and asked for a recommendation.
+
 ## Users
 
 - **Maker**: anyone with a browser who has long, messy text (meeting notes, a doc) and wants a short, fun song that sums it up, without signing up.
