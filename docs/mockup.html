@@ -1,0 +1,912 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notes to Song — mockup</title>
+<link rel="stylesheet" href="design/tokens.css">
+<link rel="stylesheet" href="design/components.css">
+<style>
+  /* Layout only. Every colour, font, size, radius and shadow comes from design/. */
+  .doc { max-width: 1280px; margin: 0 auto; padding: var(--space-6) var(--space-4) var(--space-8); display: grid; gap: var(--space-7); }
+  .doc-intro { display: grid; gap: var(--space-4); }
+  .doc-intro ul { margin: 0; padding-left: var(--space-5); display: grid; gap: var(--space-1); }
+  .doc-roles { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--space-4); }
+  .doc-roles ol { margin: 0; padding-left: var(--space-5); display: grid; gap: var(--space-1); }
+  .state { display: grid; gap: var(--space-3); scroll-margin-top: var(--space-4); }
+  .state-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-3); }
+  .screen { border: var(--border-width) solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-ground); overflow: clip; }
+
+  .appbar { display: flex; align-items: center; gap: var(--space-3); min-height: var(--size-bar); padding: 0 var(--space-4); border-bottom: var(--divider); background: var(--color-surface); }
+  .brand { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--size-target); color: var(--color-ink); font-weight: var(--font-weight-bold); text-decoration: none; white-space: nowrap; }
+  .brand-mark { display: grid; place-items: center; width: var(--size-avatar); height: var(--size-avatar); border-radius: var(--radius-sm); background: var(--color-primary); color: var(--color-on-primary); }
+  .appbar .spacer { flex: 1; }
+
+  .page { max-width: 720px; margin: 0 auto; padding: var(--space-6) var(--space-4) var(--space-7); display: grid; gap: var(--space-5); }
+  .page-wide { max-width: 1040px; }
+  .page-head { display: grid; gap: var(--space-2); }
+  .stack { display: grid; gap: var(--space-3); }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+  .row-between { justify-content: space-between; }
+
+  /* Notes box */
+  textarea.notes { min-height: 240px; resize: vertical; }
+  .counter { font-size: var(--text-sm); color: var(--color-ink-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+  /* Drop area */
+  .drop { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); padding: var(--space-4); border: var(--border-width) dashed var(--color-line-strong); border-radius: var(--radius-lg); background: var(--color-surface); }
+  .drop-body { flex: 1; min-width: 180px; }
+  .drop-title { font-weight: var(--font-weight-medium); overflow-wrap: anywhere; }
+  .drop.has-file { border-style: solid; border-color: var(--color-line); }
+
+  /* Genre tiles */
+  .genres { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); margin: 0; padding: 0; border: 0; }
+  .genre { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); min-height: calc(var(--size-control) * 2 + var(--space-3)); padding: var(--space-3); border: var(--border-width) solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface); color: var(--color-ink); font-weight: var(--font-weight-medium); text-align: center; cursor: pointer; transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard); }
+  .dialog .genre { border-color: var(--color-line-strong); }
+  .genre input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+  .genre:hover, .genre.is-hover { background: var(--color-surface-2); }
+  .genre:has(input:checked) { background: var(--color-selected); color: var(--color-link); border-color: var(--color-primary); }
+  .genre:has(input:focus-visible), .genre.is-focus { outline: var(--focus-width) solid var(--color-focus); outline-offset: var(--focus-offset); }
+  .genre:has(input:disabled) { background: var(--color-surface-2); color: var(--color-ink-muted); cursor: not-allowed; }
+  .genre:has(input:disabled) input { cursor: not-allowed; }
+  .genre:has(input:disabled) .genre-icon { color: var(--color-ink-muted); }
+  .genre-icon { display: grid; place-items: center; width: var(--size-target); height: var(--size-target); border-radius: var(--radius-pill); background: var(--color-accent); color: var(--color-link); }
+  .genre .chip { position: absolute; top: var(--space-2); right: var(--space-2); background: var(--color-surface); color: var(--color-ink); }
+
+  /* Alerts */
+  .alert { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--color-danger-surface); color: var(--color-danger-ink); font-weight: var(--font-weight-medium); }
+  .alert-text { flex: 1; min-width: 200px; }
+
+  /* Making */
+  .making { display: grid; justify-items: center; gap: var(--space-4); padding: var(--space-6) var(--space-5); text-align: center; }
+  .making .segments { width: 100%; max-width: 360px; color: var(--color-primary); }
+  .stages { width: 100%; max-width: 360px; text-align: left; }
+  .stage-done { color: var(--color-success-ink); }
+  .stage-now { color: var(--color-link); }
+  .stage-wait { color: var(--color-ink-muted); }
+
+  /* Song page */
+  .song-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-5); align-items: start; }
+  .player { display: grid; gap: var(--space-4); }
+  .player-top { display: flex; align-items: center; gap: var(--space-4); }
+  .art { display: grid; place-items: center; flex: none; width: 96px; height: 96px; border-radius: var(--radius-md); background: var(--color-primary); color: var(--color-on-primary); }
+  .art .icon { width: calc(var(--size-icon) * 2); height: calc(var(--size-icon) * 2); }
+  .player-controls { display: flex; align-items: center; gap: var(--space-4); }
+  .player-seek { flex: 1; display: grid; gap: var(--space-1); }
+  /* The seek bar is drawn 6px tall but its hit area is a full 44px touch target. */
+  .seek-hit { display: grid; align-items: center; min-height: var(--size-target); cursor: pointer; border-radius: var(--radius-sm); }
+  .times { display: flex; justify-content: space-between; font-size: var(--text-xs); color: var(--color-ink-muted); font-variant-numeric: tabular-nums; }
+  .icon-fill { fill: currentColor; }
+  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+  .takeaway-num { display: grid; place-items: center; flex: none; width: var(--size-chip); height: var(--size-chip); border-radius: var(--radius-pill); background: var(--color-accent); color: var(--color-link); font-size: var(--text-xs); font-weight: var(--font-weight-bold); }
+  .lyrics { display: grid; gap: var(--space-4); }
+  .lyric-part { display: grid; gap: var(--space-1); }
+  .lyric-part .t-label { color: var(--color-ink-muted); }
+  .toast-wrap { display: flex; justify-content: center; padding: 0 var(--space-4) var(--space-5); }
+  .link-field { font-family: var(--font-mono); }
+
+  /* Dialog */
+  .scrim { display: grid; place-items: center; padding: var(--space-7) var(--space-4); background: var(--color-scrim); }
+  .dialog { width: 100%; max-width: 560px; display: grid; gap: var(--space-4); padding: var(--space-5); border-radius: var(--radius-lg); background: var(--color-elevated); box-shadow: var(--shadow-3); }
+  .dialog-head { display: flex; align-items: flex-start; gap: var(--space-3); }
+  .dialog-head > div { flex: 1; }
+  .dialog-actions { display: flex; justify-content: flex-end; gap: var(--space-3); }
+
+  /* Parts and states sheet */
+  .sheet { display: grid; gap: var(--space-5); padding: var(--space-5); }
+  .sheet-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-4); }
+  .sheet-item { display: grid; gap: var(--space-2); justify-items: start; }
+  .sheet-item .genre { width: 150px; }
+  .btn-primary.is-hover { background: var(--color-primary-hover); }
+  .btn-secondary.is-hover { background: var(--color-selected); }
+  .btn.is-focus, .input.is-focus { outline: var(--focus-width) solid var(--color-focus); outline-offset: var(--focus-offset); }
+  .input.is-hover { border-color: var(--color-ink); }
+
+  @media (max-width: 860px) {
+    .song-grid { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 640px) {
+    .doc { padding: var(--space-5) var(--space-2) var(--space-7); }
+    .screen { border-radius: var(--radius-md); }
+    .page { padding: var(--space-5) var(--space-4) var(--space-6); }
+    .genres { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .art { width: 72px; height: 72px; }
+    .actions { grid-template-columns: minmax(0, 1fr); }
+    .scrim { place-items: end stretch; padding: var(--space-7) 0 0; }
+    .dialog { max-width: none; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+    .dialog-actions .btn { flex: 1; }
+    .drop .btn { width: 100%; }
+    .appbar { padding: 0 var(--space-3); }
+    .appbar .btn { padding: 0 var(--space-3); }
+    .appbar .btn .icon { display: none; }
+    /* On a phone the main action stays in thumb reach while the form scrolls. */
+    .btn-make { position: sticky; bottom: var(--space-3); z-index: 1; }
+  }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-hat" viewBox="0 0 24 24"><path d="M2 16c4 3 16 3 20 0"/><path d="M6 15.5 7.2 8.6C7.6 6.4 10 6 12 7.5c2-1.5 4.4-1.1 4.8 1.1L18 15.5"/></symbol>
+  <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M11 3l1.9 5.1L18 10l-5.1 1.9L11 17l-1.9-5.1L4 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol>
+  <symbol id="i-guitar" viewBox="0 0 24 24"><path d="M13.5 10.5 20 4"/><path d="M18 2l4 4"/><path d="M11 10c-1.7-1.2-4.2-.9-5.4.9-.6.9-.6 2-1.9 2.6-1.1.5-1.6 2-.6 3.1l2.3 2.3c1.1 1 2.6.5 3.1-.6.6-1.3 1.7-1.3 2.6-1.9 1.8-1.2 2.1-3.7.9-5.4"/><circle cx="9" cy="15" r="1.5"/></symbol>
+  <symbol id="i-tree" viewBox="0 0 24 24"><path d="M12 2 7 9h3l-4 6h12l-4-6h3z"/><path d="M12 15v5"/><path d="M9 21h6"/></symbol>
+  <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6"/><path d="M9 17h6"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14"/><path d="M16 5v14"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></symbol>
+  <symbol id="i-remix" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5"/><path d="M12 16.5v.01"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12"/><path d="M18 6 6 18"/></symbol>
+  <symbol id="i-offline" viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M8.5 16.5a5 5 0 0 1 7 0"/><path d="M5 12.9a10 10 0 0 1 5.2-2.8"/><path d="M19 12.9a10 10 0 0 0-2.1-1.6"/><path d="M2 8.8a15 15 0 0 1 4.2-2.7"/><path d="M12 20h.01"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></symbol>
+  <symbol id="i-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4h6v3"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+</svg>
+
+<main class="doc">
+
+<header class="doc-intro" id="top">
+  <h1>Notes to Song — mockup</h1>
+  <p class="t-muted">Working name. Paste messy notes, pick a genre, get a ~60-second song with a link to share.</p>
+  <ul>
+    <li><strong>Style:</strong> Clarity (the kit's built-in look): calm and spacious, large titles, grouped rows, one filled button per screen. Light mode shown; dark mode follows the device.</li>
+    <li><strong>Palette:</strong> Clarity tokens only — white ground (grey on a phone), deep blue primary, soft blue accent and selection, red only for errors.</li>
+    <li><strong>Fonts:</strong> the device's own typeface for everything; nothing is downloaded.</li>
+    <li><strong>Best in category, and what this takes:</strong> Suno — genre picked first, song as the reward; Apple Music — a clean now-playing card with lyrics in parts; Otter — a short, numbered list of takeaways above the detail.</li>
+  </ul>
+  <div class="doc-roles">
+    <nav class="card" aria-label="Maker screens">
+      <h3>Maker (anyone, no sign-in)</h3>
+      <ol>
+        <li><a href="#maker-make-empty">Make page — empty</a></li>
+        <li><a href="#maker-make-ready">Make page — notes pasted, genre picked</a></li>
+        <li><a href="#maker-make-reading">Make page — reading a document</a></li>
+        <li><a href="#maker-make-file">Make page — document added</a></li>
+        <li><a href="#maker-make-errors">Make page — field errors</a></li>
+        <li><a href="#maker-file-error">Make page — file can't be read</a></li>
+        <li><a href="#maker-no-takeaways">Make page — no clear takeaways</a></li>
+        <li><a href="#maker-making">Making your song</a></li>
+        <li><a href="#maker-make-failed">Make page — server error</a></li>
+        <li><a href="#maker-offline">Make page — can't reach the server</a></li>
+        <li><a href="#maker-song">Song page — just made, link copied</a></li>
+        <li><a href="#maker-copy-blocked">Song page — copying blocked</a></li>
+        <li><a href="#maker-limit">Make page — use limit reached</a></li>
+        <li><a href="#maker-delete-confirm">Delete — confirm</a></li>
+        <li><a href="#maker-delete-failed">Delete — failed</a></li>
+        <li><a href="#maker-deleted">Make page — song deleted</a></li>
+      </ol>
+    </nav>
+    <nav class="card" aria-label="Teammate screens">
+      <h3>Teammate (opens a shared link)</h3>
+      <ol>
+        <li><a href="#teammate-song">Song page — playing</a></li>
+        <li><a href="#teammate-remix-picker">Remix — pick another genre</a></li>
+        <li><a href="#teammate-remix-making">Making the remix</a></li>
+        <li><a href="#teammate-remix-song">Remix song page (Surprise Me: Metal)</a></li>
+        <li><a href="#teammate-remix-failed">Remix failed</a></li>
+        <li><a href="#teammate-remix-limit">Remix — use limit reached</a></li>
+        <li><a href="#teammate-audio-failed">Song page — audio didn't load</a></li>
+        <li><a href="#teammate-not-found">Song not found (missing, expired or deleted)</a></li>
+      </ol>
+      <p class="t-small t-muted">A teammate's song page has no Delete button; only the browser that made the song sees it.</p>
+    </nav>
+    <nav class="card" aria-label="Shared parts">
+      <h3>Both</h3>
+      <ol>
+        <li><a href="#parts-states">Buttons, tiles and fields in every state</a></li>
+      </ol>
+      <p class="t-small t-muted">The product sends no email.</p>
+    </nav>
+  </div>
+</header>
+
+<!-- ===================== MAKER ===================== -->
+
+<section class="state" id="maker-make-empty" aria-labelledby="h-maker-make-empty">
+  <div class="state-head"><span class="chip">Maker</span><h2 id="h-maker-make-empty">Make page — empty</h2></div>
+  <div class="screen">
+    <div class="appbar"><a class="brand" href="#maker-make-empty"><span class="brand-mark"><svg class="icon icon-sm"><use href="#i-note"/></svg></span>Notes to Song</a></div>
+    <div class="page">
+      <div class="page-head">
+        <h1>Turn your notes into a song</h1>
+        <p class="t-muted">Paste the rambling. We'll find the 3–5 points that matter and sing them back in about a minute.</p>
+      </div>
+      <div class="field">
+        <label class="field-label" for="n1">Your notes</label>
+        <textarea class="input notes" id="n1"></textarea>
+        <div class="row row-between"><span class="field-hint">Paste meeting notes, a doc, anything long and messy. At least 200 characters.</span><span class="counter">0 / 100,000</span></div>
+      </div>
+      <div class="drop">
+        <span class="empty-icon"><svg class="icon"><use href="#i-upload"/></svg></span>
+        <div class="drop-body"><div class="drop-title">Drop a document</div><div class="t-small t-muted">.txt, .md, .docx or .pdf, up to 10 MB</div></div>
+        <button class="btn btn-secondary" type="button">Choose file</button>
+      </div>
+      <fieldset class="stack" style="border:0;margin:0;padding:0">
+        <legend class="field-label" style="margin-bottom:var(--space-3)">Pick a genre</legend>
+        <div class="genres" role="radiogroup">
+          <label class="genre"><input type="radio" name="g1"><span class="genre-icon"><svg class="icon"><use href="#i-hat"/></svg></span>Country</label>
+          <label class="genre"><input type="radio" name="g1"><span class="genre-icon"><svg class="icon"><use href="#i-sparkle"/></svg></span>Pop</label>
+          <label class="genre"><input type="radio" name="g1"><span class="genre-icon"><svg class="icon"><use href="#i-bolt"/></svg></span>Metal</label>
+          <label class="genre"><input type="radio" name="g1"><span class="genre-icon"><svg class="icon"><use href="#i-guitar"/></svg></span>Rock</label>
+          <label class="genre"><input type="radio" name="g1"><span class="genre-icon"><svg class="icon"><use href="#i-tree"/></svg></span>Christmas</label>
+          <label class="genre"><input type="radio" name="g1"><span class="genre-icon"><svg class="icon"><use href="#i-shuffle"/></svg></span>Surprise Me</label>
+        </div>
+      </fieldset>
+      <button class="btn btn-primary btn-lg btn-block btn-make" type="button"><svg class="icon"><use href="#i-note"/></svg>Make my song</button>
+    </div>
+  </div>
+</section>
+
+<section class="state" id="maker-make-ready" aria-labelledby="h-maker-make-ready">
+  <div class="state-head"><span class="chip">Maker</span><h2 id="h-maker-make-ready">Make page — notes pasted, genre picked</h2></div>
+  <div class="screen">
+    <div class="appbar"><a class="brand" href="#maker-make-empty"><span class="brand-mark"><svg class="icon icon-sm"><use href="#i-note"/></svg></span>Notes to Song</a></div>
+    <div class="page">
+      <div class="page-head">
+        <h1>Turn your notes into a song</h1>
+        <p class="t-muted">Paste the rambling. We'll find the 3–5 points that matter and sing them back in about a minute.</p>
+      </div>
+      <div class="field">
+        <label class="field-label" for="n2">Your notes</label>
+        <textarea class="input notes" id="n2">Q1 launch sync — Dec 14
+Attendees: Priya Raghunathan, Marcus O'Donnell-Whitfield, Jo Kim, Dev (joined late)
+- Marcus: payments still flaky on retries?? QA needs more time
+- so... push beta? Feb 3 maybe. Jo agrees Feb 3
+- (back to payments again) yes payments fixes first, THEN beta
+- onboarding checklist — who owns it? Priya will. draft by Fri
+- support asked again for a shared inbox, need it before launch
+- dark mode: cut it. not this release. Marcus sad
+- Jo: wait, dark mode is cut right? yes
+- next sync Tue 10am, same link</textarea>
+        <div class="row row-between"><span class="field-hint">Paste meeting notes, a doc, anything long and messy. At least 200 characters.</span><span class="counter">38,412 / 100,000</span></div>
+      </div>
+      <div class="drop">
+        <span class="empty-icon"><svg class="icon"><use href="#i-upload"/></svg></span>
+        <div class="drop-body"><div class="drop-title">Drop a document</div><div class="t-small t-muted">.txt, .md, .docx or .pdf, up to 10 MB</div></div>
+        <button class="btn btn-secondary" type="button">Choose file</button>
+      </div>
+      <fieldset class="stack" style="border:0;margin:0;padding:0">
+        <legend class="field-label" style="margin-bottom:var(--space-3)">Pick a genre</legend>
+        <div class="genres" role="radiogroup">
+          <label class="genre"><input type="radio" name="g2" checked><span class="genre-icon"><svg class="icon"><use href="#i-hat"/></svg></span>Country</label>
+          <label class="genre"><input type="radio" name="g2"><span class="genre-icon"><svg class="icon"><use href="#i-sparkle"/></svg></span>Pop</label>
+          <label class="genre"><input type="radio" name="g2"><span class="genre-icon"><svg class="icon"><use href="#i-bolt"/></svg></span>Metal</label>
+          <label class="genre"><input type="radio" name="g2"><span class="genre-icon"><svg class="icon"><use href="#i-guitar"/></svg></span>Rock</label>
+          <label class="genre"><input type="radio" name="g2"><span class="genre-icon"><svg class="icon"><use href="#i-tree"/></svg></span>Christmas</label>
+          <label class="genre"><input type="radio" name="g2"><span class="genre-icon"><svg class="icon"><use href="#i-shuffle"/></svg></span>Surprise Me</label>
+        </div>
+      </fieldset>
+      <button class="btn btn-primary btn-lg btn-block btn-make" type="button"><svg class="icon"><use href="#i-note"/></svg>Make my song</button>
+    </div>
+  </div>
+</section>
+
+<section class="state" id="maker-make-reading" aria-labelledby="h-maker-make-reading">
+  <div class="state-head"><span class="chip">Maker</span><h2 id="h-maker-make-reading">Make page — reading a document</h2></div>
+  <div class="screen">
+    <div class="appbar"><a class="brand" href="#maker-make-empty"><span class="brand-mark"><svg class="icon icon-sm"><use href="#i-note"/></svg></span>Notes to Song</a></div>
+    <div class="page">
+      <div class="page-head"><h1>Turn your notes into a song</h1></div>
+      <div class="drop has-file">
+        <span class="empty-icon"><svg class="icon"><use href="#i-doc"/></svg></span>
+        <div class="drop-body"><div class="drop-title">Reading Q1 Launch Sync — Full Meeting Notes and Action Items (Marcus O'Donnell-Whitfield).docx…</div>
+          <div class="progress progress-primary" style="--value:55%;margin-top:var(--space-2)"><span></span></div></div>
+      </div>
+      <button class="btn btn-primary btn-lg btn-block btn-make" type="button" disabled><svg class="icon"><use href="#i-note"/></svg>Make my song</button>
+    </div>
+  </div>
+</section>
+
+<section class="state" id="maker-make-file" aria-labelledby="h-maker-make-file">
+  <div class="state-head"><span class="chip">Maker</span><h2 id="h-maker-make-file">Make page — document added</h2></div>
+  <div class="screen">
+    <div class="appbar"><a class="brand" href="#maker-make-empty"><span class="brand-mark"><svg class="icon icon-sm"><use href="#i-note"/></svg></span>Notes to Song</a></div>
+    <div class="page">
+      <div class="page-head"><h1>Turn your notes into a song</h1></div>
+      <div class="drop has-file">
+        <span class="empty-icon"><svg class="icon"><use href="#i-doc"/></svg></span>
+        <div class="drop-body"><div class="drop-title">Q1 Launch Sync — Full Meeting Notes and Action Items (Marcus O'Donnell-Whitfield).docx</div><div class="t-small t-muted">Text added below · 2.4 MB</div></div>
+        <button class="btn btn-ghost" type="button"><svg class="icon icon-sm"><use href="#i-x"/></svg>Remove</button>
+      </div>
+      <div class="field">
+        <label class="field-label" for="n3">Your notes</label>
+        <textarea class="input notes" id="n3">Q1 Launch Sync — Full Meeting Notes
+Recorded Monday, December 14, 2026, 2:00 PM
+
+Priya Raghunathan: Okay, let's get started. First thing is the beta date. Marcus, where are we on payments?
+Marcus O'Donnell-Whitfield: Honestly, retries are still flaky. QA wants another two weeks before we put real cards through it.
+Jo Kim: So we push the beta. February 3rd works for me…</textarea>
+        <div class="row row-between"><span class="field-hint">Paste meeting notes, a doc, anything long and messy. At least 200 characters.</span><span class="counter">61,907 / 100,000</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="state" id="maker-make-errors" aria-labelledby="h-maker-make-errors">
+  <div class="state-head"><span class="chip">Maker</span><h2 id="h-maker-make-errors">Make page — field errors</h2></div>
+  <div class="screen">
+    <div class="appbar"><a class="brand" href="#maker-make-empty"><span class="brand-mark"><svg class="icon icon-sm"><use href="#i-note"/></svg></span>Notes to Song</a></div>
+    <div class="page">
+      <div class="page-head"><h1>Turn your notes into a song</h1></div>
+      <div class="field">
+        <label class="field-label" for="n4">Your notes</label>
+        <textarea class="input notes" id="n4" aria-invalid="true" aria-describedby="e4">standup: ship the thing friday. jo out tues. coffee machine broken again lol</textarea>
+        <div class="field-error" id="e4"><svg class="icon icon-sm"><use href="#i-alert"/></svg>Add a bit more — we need at least 200 characters to find the takeaways. You have 84.</div>
+        <div class="row row-between"><span class="field-hint">Paste meeting notes, a doc, anything long and messy. At least 200 characters.</span><span class="counter">84 / 100,000</span></div>
+      </div>
+      <fieldset class="stack" style="border:0;margin:0;padding:0" aria-describedby="e5">
+        <legend class="field-label" style="margin-bottom:var(--space-3)">Pick a genre</legend>
+        <div class="genres" role="radiogroup">
+          <label class="genre"><input type="radio" name="g4"><span class="genre-icon"><svg class="icon"><use href="#i-hat"/></svg></span>Country</label>
+          <label class="genre"><input type="radio" name="g4"><span class="genre-icon"><svg class="icon"><use href="#i-sparkle"/></svg></span>Pop</label>
+          <label class="genre"><input type="radio" name="g4"><span class="genre-icon"><svg class="icon"><use href="#i-bolt"/></svg></span>Metal</label>
+          <label class="genre"><input type="radio" name="g4"><span class="genre-icon"><svg class="icon"><use href="#i-guitar"/></svg></span>Rock</label>
+          <label class="genre"><input type="radio" name="g4"><span class="genre-icon"><svg class="icon"><use href="#i-tree"/></svg></span>Christmas</label>
+          <label class="genre"><input type="radio" name="g4"><span class="genre-icon"><svg class="icon"><use href="#i-shuffle"/></svg></span>Surprise Me</label>
+        </div>
+        <div class="field-error" id="e5"><svg class="icon icon-sm"><use href="#i-alert"/></svg>Pick a genre for your song.</div>
+      </fieldset>
+      <button class="btn btn-primary btn-lg btn-block btn-make" type="button"><svg class="icon"><use href="#i-note"/></svg>Make my song</button>
+      <p class="t-small t-muted">Other notes messages: empty — "Paste your notes or drop in a document to get started." Too long — "That's 132,480 characters. The limit is 100,000 — trim it, or split it into two songs."</p>
+    </div>
+  </div>
+</section>
+
+<section class="state" id="maker-file-error" aria-labelledby="h-maker-file-error">
+  <div class="state-head"><span class="chip">Maker</span><h2 id="h-maker-file-error">Make page — file can't be read</h2></div>
+  <div class="screen">
+    <div class="appbar"><a class="brand" href="#maker-make-empty"><span class="brand-mark"><svg class="icon icon-sm"><use href="#i-note"/></svg></span>Notes to Song</a></div>
+    <div class="page">
+      <div class="page-head"><h1>Turn your notes into a song</h1></div>
+      <div class="stack">
+        <div class="drop">
+          <span class="empty-icon"><svg class="icon"><use href="#i-upload"/></svg></span>
+          <div class="drop-body"><div class="drop-title">Drop a document</div><div class="t-small t-muted">.txt, .md, .docx or .pdf, up to 10 MB</div></div>
+          <button class="btn btn-secondary" type="button">Choose file</button>
+        </div>
+        <div class="field-error" role="alert"><svg class="icon icon-sm"><use href="#i-alert"/></svg>We can't read .pages files. Use a .txt, .md, .docx or .pdf file.</div>
+      </div>
+      <p class="t-small t-muted">Other file messages: over 10 MB — "That file is over 10 MB. Try a smaller file, or paste the text instead." No text — "We couldn't find any text in that file. If it's a scan, paste the text instead."</p>
+    </div>
+  </div>
+</section>
+
+<section class="state" id="maker-no-takeaways" aria-labelledby="h-maker-no-takeaways">
+  <div class="state-head"><span class="chip">Maker</span><h2 id="h-maker-no-takeaways">Make page — no clear takeaways</h2></div>
+  <div class="screen">
+    <div class="appbar"><a class="brand" href="#maker-make-empty"><span class="brand-mark"><svg class="icon icon-sm"><use href="#i-note"/></svg></span>Notes to Song</a></div>
+    <div class="page">
+      <div class="page-head"><h1>Turn your notes into a song</h1></div>
+      <div class="alert" role="alert"><svg class="icon"><use href="#i-alert"/></svg><span class="alert-text">We couldn't find clear takeaways in this text. Try notes with a few decisions or action items.</span></div>
+      <div class="field">
+        <label class="field-label" for="n5">Your notes</label>
+        <textarea class="input notes" id="n5">Friday catch-up, no agenda. Chatted about how last week went, mostly fine. Someone brought up the thing from before again, not sure who. Maybe revisit it at some point? General feeling that it's okay for now. Long tangent about the weather and weekend plans. Nobody decided anything.</textarea>
+        <div class="row row-between"><span class="field-hint">Paste meeting notes, a doc, anything long and messy. At least 200 characters.</span><span class="counter">283 / 100,000</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="state" id="maker-making" aria-labelledby="h-maker-making">
+  <div class="state-head"><span class="chip">Maker</span><h2 id="h-maker-making">Making your song</h2></div>
+  <div class="screen">
+    <div class="appbar"><a class="brand" href="#maker-make-empty"><span class="brand-mark"><svg class="icon icon-sm"><use href="#i-note"/></svg></span>Notes to Song</a></div>
+    <div class="page">
+      <div class="card making" aria-live="polite">
+        <span class="empty-icon"><svg class="icon"><use href="#i-hat"/></svg></span>
+        <h1>Making your Country song</h1>
+        <p class="t-muted">Stay on this page — your song opens here when it's ready.</p>
+        <div class="segments" aria-hidden="true"><span class="is-done"></span><span class="is-done"></span><span class="is-now" style="--value:40%"></span><span></span></div>
+        <ul class="list stages">
+          <li class="list-item"><svg class="icon stage-done"><use href="#i-check"/></svg><span class="list-item-body">Reading your notes</span></li>
+          <li class="list-item"><svg class="icon stage-done"><use href="#i-check"/></svg><span class="list-item-body">Finding the takeaways</span></li>
+          <li class="list-item"><svg class="icon stage-now"><use href="#i-note"/></svg><span class="list-item-body list-item-title">Writing the lyrics…</span></li>
+          <li class="list-item stage-wait"><svg class="icon"><use href="#i-circle"/></svg><span class="list-item-body">Recording the song</span></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="state" id="maker-make-failed" aria-labelledby="h-maker-make-failed">
+  <div class="state-head"><span class="chip">Maker</span><h2 id="h-maker-make-failed">Make page — server error</h2></div>
+  <div class="screen">
+    <div class="appbar"><a class="brand" href="#maker-make-empty"><span class="brand-mark"><svg class="icon icon-sm"><use href="#i-note"/></svg></span>Notes to Song</a></div>
+    <div class="page">
+      <div class="page-head"><h1>Turn your notes into a song</h1></div>
+      <div class="alert" role="alert"><svg class="icon"><use href="#i-alert"/></svg><span class="alert-text">We couldn't make your song this time. Your notes are still here — try again.</span><button class="btn btn-secondary" type="button">Try again</button></div>
+      <div class="field">
+        <label class="field-label" for="n6">Your notes</label>
+        <textarea class="input notes" id="n6">Q1 launch sync — Dec 14
+Attendees: Priya Raghunathan, Marcus O'Donnell-Whitfield, Jo Kim, Dev (joined late)
+- Marcus: payments still flaky on retries?? QA needs more time
+- so... push beta? Feb 3 maybe. Jo agrees Feb 3</textarea>
+        <div class="row row-between"><span class="field-hint">Paste meeting notes, a doc, anything long and messy. At least 200 characters.</span><span class="counter">38,412 / 100,000</span></div>
+      </div>
+      <div class="genres" role="radiogroup" aria-label="Genre">
+        <label class="genre"><input type="radio" name="g6" checked><span class="genre-icon"><svg class="icon"><use href="#i-hat"/></svg></span>Country</label>
+        <label class="genre"><input type="radio" name="g6"><span class="genre-icon"><svg class="icon"><use href="#i-sparkle"/></svg></span>Pop</label>
+        <label class="genre"><input type="radio" name="g6"><span class="genre-icon"><svg class="icon"><use href="#i-bolt"/></svg></span>Metal</label>
+        <label class="genre"><input type="radio" name="g6"><span class="genre-icon"><svg class="icon"><use href="#i-guitar"/></svg></span>Rock</label>
+        <label class="genre"><input type="radio" name="g6"><span class="genre-icon"><svg class="icon"><use href="#i-tree"/></svg></span>Christmas</label>
+        <label class="genre"><input type="radio" name="g6"><span class="genre-icon"><svg class="icon"><use href="#i-shuffle"/></svg></span>Surprise Me</label>
+      </div>
+      <button class="btn btn-primary btn-lg btn-block btn-make" type="button"><svg class="icon"><use href="#i-note"/></svg>Make my song</button>
+    </div>
+  </div>
+</section>
+
+<section class="state" id="maker-offline" aria-labelledby="h-maker-offline">
+  <div class="state-head"><span class="chip">Maker</span><h2 id="h-maker-offline">Make page — can't reach the server</h2></div>
+  <div class="screen">
+    <div class="appbar"><a class="brand" href="#maker-make-empty"><span class="brand-mark"><svg class="icon icon-sm"><use href="#i-note"/></svg></span>Notes to Song</a></div>
+    <div class="page">
+      <div class="page-head"><h1>Turn your notes into a song</h1></div>
+      <div class="alert" role="alert"><svg class="icon"><use href="#i-offline"/></svg><span class="alert-text">We can't reach the server. Check your connection and try again.</span><button class="btn btn-secondary" type="button">Try again</button></div>
+      <p class="t-muted">The notes box and genre below stay exactly as they were (same as the server-error state above).</p>
+    </div>
+  </div>
+</section>
+
+<section class="state" id="maker-song" aria-labelledby="h-maker-song">
+  <div class="state-head"><span class="chip">Maker</span><h2 id="h-maker-song">Song page — just made, link copied</h2></div>
+  <div class="screen">
+    <div class="appbar"><a class="brand" href="#maker-make-empty"><span class="brand-mark"><svg class="icon icon-sm"><use href="#i-note"/></svg></span>Notes to Song</a><span class="spacer"></span><a class="btn btn-ghost" href="#maker-make-empty"><svg class="icon icon-sm"><use href="#i-plus"/></svg>Make your own</a></div>
+    <div class="page page-wide">
+      <div class="page-head">
+        <div class="row"><span class="chip chip-accent">Country</span><span class="t-small t-muted">Dec 14, 2026 at 3:36 PM</span></div>
+        <h1>A Country song from the notes</h1>
+      </div>
+      <div class="song-grid">
+        <div class="stack">
+          <div class="card player">
+            <div class="player-top">
+              <div class="art" role="img" aria-label="Country song art"><svg class="icon"><use href="#i-hat"/></svg></div>
+              <div><div class="t-heading">Country</div><div class="t-small t-muted">5 takeaways · 1:02</div></div>
+            </div>
+            <div class="player-controls">
+              <button class="btn btn-primary btn-icon btn-lg" type="button" aria-label="Play"><svg class="icon icon-fill"><use href="#i-play"/></svg></button>
+              <div class="player-seek"><div class="seek-hit" role="slider" aria-label="Seek" aria-valuemin="0" aria-valuemax="62" aria-valuenow="0" aria-valuetext="0:00 of 1:02" tabindex="0"><div class="progress progress-primary" style="--value:0%"><span></span></div></div><div class="times"><span>0:00</span><span>1:02</span></div></div>
+            </div>
+            <div class="actions">
+              <button class="btn btn-secondary" type="button"><svg class="icon icon-sm"><use href="#i-remix"/></svg>Remix in Another Genre</button>
+              <button class="btn btn-secondary" type="button"><svg class="icon icon-sm"><use href="#i-link"/></svg>Copy link</button>
+            </div>
+            <div class="row row-between"><span class="t-small t-muted">Only this browser can delete this song.</span><button class="btn btn-ghost" type="button"><svg class="icon icon-sm"><use href="#i-trash"/></svg>Delete</button></div>
+          </div>
+          <h3>Key takeaways</h3>
+          <ol class="list group">
+            <li class="list-item"><span class="takeaway-num">1</span><span class="list-item-body">The beta launch moves to Feb 3 so QA can finish the payments fixes.</span></li>
+            <li class="list-item"><span class="takeaway-num">2</span><span class="list-item-body">Priya owns the onboarding checklist; the first draft is due Friday.</span></li>
+            <li class="list-item"><span class="takeaway-num">3</span><span class="list-item-body">Support gets a shared inbox before launch day.</span></li>
+            <li class="list-item"><span class="takeaway-num">4</span><span class="list-item-body">Dark mode is cut from this release.</span></li>
+            <li class="list-item"><span class="takeaway-num">5</span><span class="list-item-body">Next sync is Tuesday at 10:00 AM.</span></li>
+          </ol>
+        </div>
+        <div class="card lyrics">
+          <h3>Lyrics</h3>
+          <div class="lyric-part"><span class="t-label">Verse</span>
+            <p>Forty minutes in the meeting room, the coffee running cold,<br>We pushed the beta back a bit so the payments fix can hold.<br>February third, that's the day we let it ride,<br>Priya's got the checklist, draft by Friday, side by side.</p></div>
+          <div class="lyric-part"><span class="t-label">Chorus</span>
+            <p>So cut that dark mode, darlin', it'll keep another year,<br>Support gets a shared inbox before the launch day's here.<br>Tuesday, ten AM, we'll gather 'round again,<br>Same old meeting, same old friends.</p></div>
+          <div class="lyric-part"><span class="t-label">Outro</span>
+            <p>February third — y'all, write it down.</p></div>
+        </div>
+      </div>
+    </div>
+    <div class="toast-wrap"><div class="toast" role="status"><svg class="icon icon-sm"><use href="#i-check"/></svg><span class="toast-text">Link copied</span></div></div>
+  </div>
+</section>
+
+<section class="state" id="maker-copy-blocked" aria-labelledby="h-maker-copy-blocked">
+  <div class="state-head"><span class="chip">Maker</span><h2 id="h-maker-copy-blocked">Song page — copying blocked</h2></div>
+  <div class="screen">
+    <div class="appbar"><a class="brand" href="#maker-make-empty"><span class="brand-mark"><svg class="icon icon-sm"><use href="#i-note"/></svg></span>Notes to Song</a></div>
+    <div class="page">
+      <div class="card stack">
+        <div class="field">
+          <label class="field-label" for="lk">Copy this link to share your song.</label>
+          <input class="input link-field is-focus" id="lk" value="https://notestosong.example/s/k7Qm2xRp" readonly>
+        </div>
+        <p class="t-small t-muted">Shown selected, in place of the "Link copied" toast, when the browser blocks copying.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="state" id="maker-limit" aria-labelledby="h-maker-limit">
+  <div class="state-head"><span class="chip">Maker</span><h2 id="h-maker-limit">Make page — use limit reached</h2></div>
+  <div class="screen">
+    <div class="appbar"><a class="brand" href="#maker-make-empty"><span class="brand-mark"><svg class="icon icon-sm"><use href="#i-note"/></svg></span>Notes to Song</a></div>
+    <div class="page">
+      <div class="page-head"><h1>Turn your notes into a song</h1></div>
+      <div class="alert" role="alert"><svg class="icon"><use href="#i-clock"/></svg><span class="alert-text">You've made a lot of songs — try again in a few minutes.</span></div>
+      <div class="field">
+        <label class="field-label" for="n7">Your notes</label>
+        <textarea class="input notes" id="n7">Design review — Holiday campaign
+Attendees: Aisha Bello, Tomás Ferreira-Lindqvist, Jo Kim
+- hero banner: go with the snowy version, Aisha to export by Wed
+- copy still too long?? Tomás trims to two lines
+- legal needs the promo terms before Dec 18</textarea>
+        <div class="row row-between"><span class="field-hint">Paste meeting notes, a doc, anything long and messy. At least 200 characters.</span><span class="counter">12,306 / 100,000</span></div>
+      </div>
+      <div class="genres" role="radiogroup" aria-label="Genre">
+        <label class="genre"><input type="radio" name="g9"><span class="genre-icon"><svg class="icon"><use href="#i-hat"/></svg></span>Country</label>
+        <label class="genre"><input type="radio" name="g9"><span class="genre-icon"><svg class="icon"><use href="#i-sparkle"/></svg></span>Pop</label>
+        <label class="genre"><input type="radio" name="g9"><span class="genre-icon"><svg class="icon"><use href="#i-bolt"/></svg></span>Metal</label>
+        <label class="genre"><input type="radio" name="g9"><span class="genre-icon"><svg class="icon"><use href="#i-guitar"/></svg></span>Rock</label>
+        <label class="genre"><input type="radio" name="g9" checked><span class="genre-icon"><svg class="icon"><use href="#i-tree"/></svg></span>Christmas</label>
+        <label class="genre"><input type="radio" name="g9"><span class="genre-icon"><svg class="icon"><use href="#i-shuffle"/></svg></span>Surprise Me</label>
+      </div>
+      <button class="btn btn-primary btn-lg btn-block btn-make" type="button"><svg class="icon"><use href="#i-note"/></svg>Make my song</button>
+      <p class="t-small t-muted">Shown on the 11th song within an hour. No song is made; the notes and genre stay.</p>
+    </div>
+  </div>
+</section>
+
+<section class="state" id="maker-delete-confirm" aria-labelledby="h-maker-delete-confirm">
+  <div class="state-head"><span class="chip">Maker</span><h2 id="h-maker-delete-confirm">Delete — confirm</h2></div>
+  <div class="screen">
+    <div class="scrim">
+      <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dlg-d" aria-describedby="dlg-d-text">
+        <div class="dialog-head">
+          <div><h2 id="dlg-d">Delete this song?</h2><p class="t-muted" id="dlg-d-text">Anyone with the link will see "We can't find this song". This can't be undone.</p></div>
+        </div>
+        <div class="dialog-actions">
+          <button class="btn btn-ghost" type="button">Cancel</button>
+          <button class="btn btn-danger" type="button"><svg class="icon icon-sm"><use href="#i-trash"/></svg>Delete song</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="state" id="maker-delete-failed" aria-labelledby="h-maker-delete-failed">
+  <div class="state-head"><span class="chip">Maker</span><h2 id="h-maker-delete-failed">Delete — failed</h2></div>
+  <div class="screen">
+    <div class="scrim">
+      <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dlg-df">
+        <div class="dialog-head">
+          <div><h2 id="dlg-df">Delete this song?</h2><p class="t-muted">Anyone with the link will see "We can't find this song". This can't be undone.</p></div>
+        </div>
+        <div class="alert" role="alert"><svg class="icon"><use href="#i-alert"/></svg><span class="alert-text">We couldn't delete the song. Try again.</span></div>
+        <div class="dialog-actions">
+          <button class="btn btn-ghost" type="button">Cancel</button>
+          <button class="btn btn-danger" type="button"><svg class="icon icon-sm"><use href="#i-trash"/></svg>Delete song</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="state" id="maker-deleted" aria-labelledby="h-maker-deleted">
+  <div class="state-head"><span class="chip">Maker</span><h2 id="h-maker-deleted">Make page — song deleted</h2></div>
+  <div class="screen">
+    <div class="appbar"><a class="brand" href="#maker-make-empty"><span class="brand-mark"><svg class="icon icon-sm"><use href="#i-note"/></svg></span>Notes to Song</a></div>
+    <div class="page">
+      <div class="page-head">
+        <h1>Turn your notes into a song</h1>
+        <p class="t-muted">Paste the rambling. We'll find the 3–5 points that matter and sing them back in about a minute.</p>
+      </div>
+      <div class="field">
+        <label class="field-label" for="n8">Your notes</label>
+        <textarea class="input notes" id="n8"></textarea>
+        <div class="row row-between"><span class="field-hint">Paste meeting notes, a doc, anything long and messy. At least 200 characters.</span><span class="counter">0 / 100,000</span></div>
+      </div>
+    </div>
+    <div class="toast-wrap"><div class="toast" role="status"><svg class="icon icon-sm"><use href="#i-check"/></svg><span class="toast-text">Song deleted</span></div></div>
+  </div>
+</section>
+
+<!-- ===================== TEAMMATE ===================== -->
+
+<section class="state" id="teammate-song" aria-labelledby="h-teammate-song">
+  <div class="state-head"><span class="chip">Teammate</span><h2 id="h-teammate-song">Song page — playing</h2></div>
+  <div class="screen">
+    <div class="appbar"><a class="brand" href="#maker-make-empty"><span class="brand-mark"><svg class="icon icon-sm"><use href="#i-note"/></svg></span>Notes to Song</a><span class="spacer"></span><a class="btn btn-ghost" href="#maker-make-empty"><svg class="icon icon-sm"><use href="#i-plus"/></svg>Make your own</a></div>
+    <div class="page page-wide">
+      <div class="page-head">
+        <div class="row"><span class="chip chip-accent">Country</span><span class="t-small t-muted">Dec 14, 2026 at 3:36 PM</span></div>
+        <h1>A Country song from the notes</h1>
+      </div>
+      <div class="song-grid">
+        <div class="stack">
+          <div class="card player">
+            <div class="player-top">
+              <div class="art" role="img" aria-label="Country song art"><svg class="icon"><use href="#i-hat"/></svg></div>
+              <div><div class="t-heading">Country</div><div class="t-small t-muted">5 takeaways · 1:02</div></div>
+            </div>
+            <div class="player-controls">
+              <button class="btn btn-primary btn-icon btn-lg" type="button" aria-label="Pause"><svg class="icon"><use href="#i-pause"/></svg></button>
+              <div class="player-seek"><div class="seek-hit" role="slider" aria-label="Seek" aria-valuemin="0" aria-valuemax="62" aria-valuenow="24" aria-valuetext="0:24 of 1:02" tabindex="0"><div class="progress progress-primary" style="--value:39%"><span></span></div></div><div class="times"><span>0:24</span><span>1:02</span></div></div>
+            </div>
+            <div class="actions">
+              <button class="btn btn-secondary" type="button"><svg class="icon icon-sm"><use href="#i-remix"/></svg>Remix in Another Genre</button>
+              <button class="btn btn-secondary" type="button"><svg class="icon icon-sm"><use href="#i-link"/></svg>Copy link</button>
+            </div>
+          </div>
+          <h3>Key takeaways</h3>
+          <ol class="list group">
+            <li class="list-item"><span class="takeaway-num">1</span><span class="list-item-body">The beta launch moves to Feb 3 so QA can finish the payments fixes.</span></li>
+            <li class="list-item"><span class="takeaway-num">2</span><span class="list-item-body">Priya owns the onboarding checklist; the first draft is due Friday.</span></li>
+            <li class="list-item"><span class="takeaway-num">3</span><span class="list-item-body">Support gets a shared inbox before launch day.</span></li>
+            <li class="list-item"><span class="takeaway-num">4</span><span class="list-item-body">Dark mode is cut from this release.</span></li>
+            <li class="list-item"><span class="takeaway-num">5</span><span class="list-item-body">Next sync is Tuesday at 10:00 AM.</span></li>
+          </ol>
+        </div>
+        <div class="card lyrics">
+          <h3>Lyrics</h3>
+          <div class="lyric-part"><span class="t-label">Verse</span>
+            <p>Forty minutes in the meeting room, the coffee running cold,<br>We pushed the beta back a bit so the payments fix can hold.<br><strong>February third, that's the day we let it ride,</strong><br>Priya's got the checklist, draft by Friday, side by side.</p></div>
+          <div class="lyric-part"><span class="t-label">Chorus</span>
+            <p>So cut that dark mode, darlin', it'll keep another year,<br>Support gets a shared inbox before the launch day's here.<br>Tuesday, ten AM, we'll gather 'round again,<br>Same old meeting, same old friends.</p></div>
+          <div class="lyric-part"><span class="t-label">Outro</span>
+            <p>February third — y'all, write it down.</p></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="state" id="teammate-remix-picker" aria-labelledby="h-teammate-remix-picker">
+  <div class="state-head"><span class="chip">Teammate</span><h2 id="h-teammate-remix-picker">Remix — pick another genre</h2></div>
+  <div class="screen">
+    <div class="scrim">
+      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-t">
+        <div class="dialog-head">
+          <div><h2 id="dlg-t">Remix in another genre</h2><p class="t-small t-muted">Same takeaways, new lyrics and a new track. The Country version stays as it is.</p></div>
+          <button class="btn btn-ghost btn-icon" type="button" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
+        </div>
+        <div class="genres" role="radiogroup" aria-label="Genre">
+          <label class="genre"><input type="radio" name="g7" disabled><span class="chip">Current</span><span class="genre-icon"><svg class="icon"><use href="#i-hat"/></svg></span>Country</label>
+          <label class="genre"><input type="radio" name="g7"><span class="genre-icon"><svg class="icon"><use href="#i-sparkle"/></svg></span>Pop</label>
+          <label class="genre"><input type="radio" name="g7"><span class="genre-icon"><svg class="icon"><use href="#i-bolt"/></svg></span>Metal</label>
+          <label class="genre"><input type="radio" name="g7"><span class="genre-icon"><svg class="icon"><use href="#i-guitar"/></svg></span>Rock</label>
+          <label class="genre"><input type="radio" name="g7"><span class="genre-icon"><svg class="icon"><use href="#i-tree"/></svg></span>Christmas</label>
+          <label class="genre"><input type="radio" name="g7" checked><span class="genre-icon"><svg class="icon"><use href="#i-shuffle"/></svg></span>Surprise Me</label>
+        </div>
+        <div class="dialog-actions">
+          <button class="btn btn-ghost" type="button">Cancel</button>
+          <button class="btn btn-primary" type="button"><svg class="icon icon-sm"><use href="#i-remix"/></svg>Remix</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="state" id="teammate-remix-making" aria-labelledby="h-teammate-remix-making">
+  <div class="state-head"><span class="chip">Teammate</span><h2 id="h-teammate-remix-making">Making the remix</h2></div>
+  <div class="screen">
+    <div class="appbar"><a class="brand" href="#maker-make-empty"><span class="brand-mark"><svg class="icon icon-sm"><use href="#i-note"/></svg></span>Notes to Song</a></div>
+    <div class="page">
+      <div class="card making" aria-live="polite">
+        <span class="empty-icon"><svg class="icon"><use href="#i-shuffle"/></svg></span>
+        <h1>Remixing as Metal</h1>
+        <p class="t-muted">Surprise Me picked Metal. Same takeaways, new song. Stay on this page — your remix opens here when it's ready.</p>
+        <div class="segments" aria-hidden="true"><span class="is-done"></span><span class="is-now" style="--value:40%"></span></div>
+        <ul class="list stages">
+          <li class="list-item"><svg class="icon stage-done"><use href="#i-check"/></svg><span class="list-item-body">Writing the lyrics</span></li>
+          <li class="list-item"><svg class="icon stage-now"><use href="#i-note"/></svg><span class="list-item-body list-item-title">Recording the song…</span></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="state" id="teammate-remix-song" aria-labelledby="h-teammate-remix-song">
+  <div class="state-head"><span class="chip">Teammate</span><h2 id="h-teammate-remix-song">Remix song page (Surprise Me: Metal)</h2></div>
+  <div class="screen">
+    <div class="appbar"><a class="brand" href="#maker-make-empty"><span class="brand-mark"><svg class="icon icon-sm"><use href="#i-note"/></svg></span>Notes to Song</a><span class="spacer"></span><a class="btn btn-ghost" href="#maker-make-empty"><svg class="icon icon-sm"><use href="#i-plus"/></svg>Make your own</a></div>
+    <div class="page page-wide">
+      <div class="page-head">
+        <div class="row"><span class="chip chip-accent">Surprise Me: Metal</span><span class="t-small t-muted">Dec 14, 2026 at 3:52 PM</span></div>
+        <h1>A Metal song from the notes</h1>
+      </div>
+      <div class="song-grid">
+        <div class="stack">
+          <div class="card player">
+            <div class="player-top">
+              <div class="art" role="img" aria-label="Metal song art"><svg class="icon"><use href="#i-bolt"/></svg></div>
+              <div><div class="t-heading">Metal</div><div class="t-small t-muted">5 takeaways · 0:58</div></div>
+            </div>
+            <div class="player-controls">
+              <button class="btn btn-primary btn-icon btn-lg" type="button" aria-label="Play"><svg class="icon icon-fill"><use href="#i-play"/></svg></button>
+              <div class="player-seek"><div class="seek-hit" role="slider" aria-label="Seek" aria-valuemin="0" aria-valuemax="58" aria-valuenow="0" aria-valuetext="0:00 of 0:58" tabindex="0"><div class="progress progress-primary" style="--value:0%"><span></span></div></div><div class="times"><span>0:00</span><span>0:58</span></div></div>
+            </div>
+            <div class="actions">
+              <button class="btn btn-secondary" type="button"><svg class="icon icon-sm"><use href="#i-remix"/></svg>Remix in Another Genre</button>
+              <button class="btn btn-secondary" type="button"><svg class="icon icon-sm"><use href="#i-link"/></svg>Copy link</button>
+            </div>
+          </div>
+          <h3>Key takeaways</h3>
+          <ol class="list group">
+            <li class="list-item"><span class="takeaway-num">1</span><span class="list-item-body">The beta launch moves to Feb 3 so QA can finish the payments fixes.</span></li>
+            <li class="list-item"><span class="takeaway-num">2</span><span class="list-item-body">Priya owns the onboarding checklist; the first draft is due Friday.</span></li>
+            <li class="list-item"><span class="takeaway-num">3</span><span class="list-item-body">Support gets a shared inbox before launch day.</span></li>
+            <li class="list-item"><span class="takeaway-num">4</span><span class="list-item-body">Dark mode is cut from this release.</span></li>
+            <li class="list-item"><span class="takeaway-num">5</span><span class="list-item-body">Next sync is Tuesday at 10:00 AM.</span></li>
+          </ol>
+        </div>
+        <div class="card lyrics">
+          <h3>Lyrics</h3>
+          <div class="lyric-part"><span class="t-label">Verse</span>
+            <p>Payments break, retries fail, QA holds the line!<br>Beta burns till February third — we ship it on our time!<br>Priya forged the checklist, Friday is the blade,<br>A shared inbox for support before the launch parade!</p></div>
+          <div class="lyric-part"><span class="t-label">Chorus</span>
+            <p>Dark mode — CUT! Dark mode — DEAD!<br>Not this release, enough was said!<br>Tuesday, ten, we rise again,<br>The sync goes on — the sync — will — never — end!</p></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="state" id="teammate-remix-failed" aria-labelledby="h-teammate-remix-failed">
+  <div class="state-head"><span class="chip">Teammate</span><h2 id="h-teammate-remix-failed">Remix failed</h2><span class="t-small t-muted">Back on the song page with the remix dialog open; the picked genre stays picked.</span></div>
+  <div class="screen">
+    <div class="scrim">
+      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-f">
+        <div class="dialog-head">
+          <div><h2 id="dlg-f">Remix in another genre</h2></div>
+          <button class="btn btn-ghost btn-icon" type="button" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
+        </div>
+        <div class="alert" role="alert"><svg class="icon"><use href="#i-alert"/></svg><span class="alert-text">We couldn't make the remix this time. Try again.</span></div>
+        <div class="genres" role="radiogroup" aria-label="Genre">
+          <label class="genre"><input type="radio" name="g8" disabled><span class="chip">Current</span><span class="genre-icon"><svg class="icon"><use href="#i-hat"/></svg></span>Country</label>
+          <label class="genre"><input type="radio" name="g8"><span class="genre-icon"><svg class="icon"><use href="#i-sparkle"/></svg></span>Pop</label>
+          <label class="genre"><input type="radio" name="g8" checked><span class="genre-icon"><svg class="icon"><use href="#i-bolt"/></svg></span>Metal</label>
+          <label class="genre"><input type="radio" name="g8"><span class="genre-icon"><svg class="icon"><use href="#i-guitar"/></svg></span>Rock</label>
+          <label class="genre"><input type="radio" name="g8"><span class="genre-icon"><svg class="icon"><use href="#i-tree"/></svg></span>Christmas</label>
+          <label class="genre"><input type="radio" name="g8"><span class="genre-icon"><svg class="icon"><use href="#i-shuffle"/></svg></span>Surprise Me</label>
+        </div>
+        <div class="dialog-actions">
+          <button class="btn btn-ghost" type="button">Cancel</button>
+          <button class="btn btn-primary" type="button"><svg class="icon icon-sm"><use href="#i-remix"/></svg>Try again</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="state" id="teammate-remix-limit" aria-labelledby="h-teammate-remix-limit">
+  <div class="state-head"><span class="chip">Teammate</span><h2 id="h-teammate-remix-limit">Remix — use limit reached</h2></div>
+  <div class="screen">
+    <div class="scrim">
+      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-l">
+        <div class="dialog-head">
+          <div><h2 id="dlg-l">Remix in another genre</h2></div>
+          <button class="btn btn-ghost btn-icon" type="button" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
+        </div>
+        <div class="alert" role="alert"><svg class="icon"><use href="#i-clock"/></svg><span class="alert-text">You've made a lot of songs — try again in a few minutes.</span></div>
+        <div class="genres" role="radiogroup" aria-label="Genre">
+          <label class="genre"><input type="radio" name="g10" disabled><span class="chip">Current</span><span class="genre-icon"><svg class="icon"><use href="#i-hat"/></svg></span>Country</label>
+          <label class="genre"><input type="radio" name="g10" checked><span class="genre-icon"><svg class="icon"><use href="#i-sparkle"/></svg></span>Pop</label>
+          <label class="genre"><input type="radio" name="g10"><span class="genre-icon"><svg class="icon"><use href="#i-bolt"/></svg></span>Metal</label>
+          <label class="genre"><input type="radio" name="g10"><span class="genre-icon"><svg class="icon"><use href="#i-guitar"/></svg></span>Rock</label>
+          <label class="genre"><input type="radio" name="g10"><span class="genre-icon"><svg class="icon"><use href="#i-tree"/></svg></span>Christmas</label>
+          <label class="genre"><input type="radio" name="g10"><span class="genre-icon"><svg class="icon"><use href="#i-shuffle"/></svg></span>Surprise Me</label>
+        </div>
+        <div class="dialog-actions">
+          <button class="btn btn-ghost" type="button">Cancel</button>
+          <button class="btn btn-primary" type="button"><svg class="icon icon-sm"><use href="#i-remix"/></svg>Remix</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="state" id="teammate-audio-failed" aria-labelledby="h-teammate-audio-failed">
+  <div class="state-head"><span class="chip">Teammate</span><h2 id="h-teammate-audio-failed">Song page — audio didn't load</h2></div>
+  <div class="screen">
+    <div class="appbar"><a class="brand" href="#maker-make-empty"><span class="brand-mark"><svg class="icon icon-sm"><use href="#i-note"/></svg></span>Notes to Song</a><span class="spacer"></span><a class="btn btn-ghost" href="#maker-make-empty"><svg class="icon icon-sm"><use href="#i-plus"/></svg>Make your own</a></div>
+    <div class="page page-wide">
+      <div class="page-head">
+        <div class="row"><span class="chip chip-accent">Country</span><span class="t-small t-muted">Dec 14, 2026 at 3:36 PM</span></div>
+        <h1>A Country song from the notes</h1>
+      </div>
+      <div class="song-grid">
+        <div class="stack">
+          <div class="card player">
+            <div class="player-top">
+              <div class="art" role="img" aria-label="Country song art"><svg class="icon"><use href="#i-hat"/></svg></div>
+              <div><div class="t-heading">Country</div><div class="t-small t-muted">5 takeaways</div></div>
+            </div>
+            <div class="alert" role="alert"><svg class="icon"><use href="#i-alert"/></svg><span class="alert-text">The song didn't load.</span><button class="btn btn-secondary" type="button">Try again</button></div>
+            <div class="actions">
+              <button class="btn btn-secondary" type="button"><svg class="icon icon-sm"><use href="#i-remix"/></svg>Remix in Another Genre</button>
+              <button class="btn btn-secondary" type="button"><svg class="icon icon-sm"><use href="#i-link"/></svg>Copy link</button>
+            </div>
+          </div>
+          <h3>Key takeaways</h3>
+          <ol class="list group">
+            <li class="list-item"><span class="takeaway-num">1</span><span class="list-item-body">The beta launch moves to Feb 3 so QA can finish the payments fixes.</span></li>
+            <li class="list-item"><span class="takeaway-num">2</span><span class="list-item-body">Priya owns the onboarding checklist; the first draft is due Friday.</span></li>
+            <li class="list-item"><span class="takeaway-num">3</span><span class="list-item-body">Support gets a shared inbox before launch day.</span></li>
+            <li class="list-item"><span class="takeaway-num">4</span><span class="list-item-body">Dark mode is cut from this release.</span></li>
+            <li class="list-item"><span class="takeaway-num">5</span><span class="list-item-body">Next sync is Tuesday at 10:00 AM.</span></li>
+          </ol>
+        </div>
+        <div class="card lyrics">
+          <h3>Lyrics</h3>
+          <div class="lyric-part"><span class="t-label">Verse</span>
+            <p>Forty minutes in the meeting room, the coffee running cold,<br>We pushed the beta back a bit so the payments fix can hold.<br>February third, that's the day we let it ride,<br>Priya's got the checklist, draft by Friday, side by side.</p></div>
+          <div class="lyric-part"><span class="t-label">Chorus</span>
+            <p>So cut that dark mode, darlin', it'll keep another year,<br>Support gets a shared inbox before the launch day's here.<br>Tuesday, ten AM, we'll gather 'round again,<br>Same old meeting, same old friends.</p></div>
+          <div class="lyric-part"><span class="t-label">Outro</span>
+            <p>February third — y'all, write it down.</p></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="state" id="teammate-not-found" aria-labelledby="h-teammate-not-found">
+  <div class="state-head"><span class="chip">Teammate</span><h2 id="h-teammate-not-found">Song not found</h2></div>
+  <div class="screen">
+    <div class="appbar"><a class="brand" href="#maker-make-empty"><span class="brand-mark"><svg class="icon icon-sm"><use href="#i-note"/></svg></span>Notes to Song</a></div>
+    <div class="page">
+      <div class="empty">
+        <span class="empty-icon"><svg class="icon"><use href="#i-note"/></svg></span>
+        <h1 class="empty-title">We can't find this song</h1>
+        <p>The link may be mistyped, or the song is no longer available.</p>
+        <a class="btn btn-primary" href="#maker-make-empty"><svg class="icon icon-sm"><use href="#i-plus"/></svg>Make your own</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== PARTS AND STATES ===================== -->
+
+<section class="state" id="parts-states" aria-labelledby="h-parts-states">
+  <div class="state-head"><span class="chip">Both</span><h2 id="h-parts-states">Buttons, tiles and fields in every state</h2></div>
+  <div class="screen">
+    <div class="sheet">
+      <div class="sheet-row">
+        <div class="sheet-item"><span class="t-label t-muted">Primary</span><button class="btn btn-primary" type="button">Make my song</button></div>
+        <div class="sheet-item"><span class="t-label t-muted">Hover</span><button class="btn btn-primary is-hover" type="button">Make my song</button></div>
+        <div class="sheet-item"><span class="t-label t-muted">Focus</span><button class="btn btn-primary is-focus" type="button">Make my song</button></div>
+        <div class="sheet-item"><span class="t-label t-muted">Disabled</span><button class="btn btn-primary" type="button" disabled>Make my song</button></div>
+        <div class="sheet-item"><span class="t-label t-muted">Loading</span><button class="btn btn-primary" type="button" aria-busy="true">Making…</button></div>
+      </div>
+      <div class="sheet-row">
+        <div class="sheet-item"><span class="t-label t-muted">Secondary</span><button class="btn btn-secondary" type="button">Copy link</button></div>
+        <div class="sheet-item"><span class="t-label t-muted">Hover</span><button class="btn btn-secondary is-hover" type="button">Copy link</button></div>
+        <div class="sheet-item"><span class="t-label t-muted">Focus</span><button class="btn btn-secondary is-focus" type="button">Copy link</button></div>
+        <div class="sheet-item"><span class="t-label t-muted">Disabled</span><button class="btn btn-secondary" type="button" disabled>Copy link</button></div>
+        <div class="sheet-item"><span class="t-label t-muted">Remix, no genre yet</span><button class="btn btn-primary" type="button" disabled>Remix</button></div>
+      </div>
+      <div class="sheet-row">
+        <div class="sheet-item"><span class="t-label t-muted">Ghost</span><button class="btn btn-ghost" type="button"><svg class="icon icon-sm"><use href="#i-trash"/></svg>Delete</button></div>
+        <div class="sheet-item"><span class="t-label t-muted">Hover</span><button class="btn btn-ghost is-hover" type="button" style="background:var(--color-surface-2)"><svg class="icon icon-sm"><use href="#i-trash"/></svg>Delete</button></div>
+        <div class="sheet-item"><span class="t-label t-muted">Danger</span><button class="btn btn-danger" type="button">Delete song</button></div>
+        <div class="sheet-item"><span class="t-label t-muted">Focus</span><button class="btn btn-danger is-focus" type="button">Delete song</button></div>
+        <div class="sheet-item"><span class="t-label t-muted">Disabled</span><button class="btn btn-danger" type="button" disabled>Delete song</button></div>
+        <div class="sheet-item"><span class="t-label t-muted">Loading</span><button class="btn btn-danger" type="button" aria-busy="true">Deleting…</button></div>
+      </div>
+      <div class="sheet-row">
+        <div class="sheet-item"><span class="t-label t-muted">Tile</span><label class="genre"><input type="radio" name="s1"><span class="genre-icon"><svg class="icon"><use href="#i-sparkle"/></svg></span>Pop</label></div>
+        <div class="sheet-item"><span class="t-label t-muted">Hover</span><label class="genre is-hover"><input type="radio" name="s2"><span class="genre-icon"><svg class="icon"><use href="#i-sparkle"/></svg></span>Pop</label></div>
+        <div class="sheet-item"><span class="t-label t-muted">Focus</span><label class="genre is-focus"><input type="radio" name="s3"><span class="genre-icon"><svg class="icon"><use href="#i-sparkle"/></svg></span>Pop</label></div>
+        <div class="sheet-item"><span class="t-label t-muted">Picked</span><label class="genre"><input type="radio" name="s4" checked><span class="genre-icon"><svg class="icon"><use href="#i-sparkle"/></svg></span>Pop</label></div>
+        <div class="sheet-item"><span class="t-label t-muted">Current (can't pick)</span><label class="genre"><input type="radio" name="s5" disabled><span class="chip">Current</span><span class="genre-icon"><svg class="icon"><use href="#i-sparkle"/></svg></span>Pop</label></div>
+      </div>
+      <div class="sheet-row">
+        <div class="sheet-item" style="min-width:220px"><span class="t-label t-muted">Field</span><input class="input" value="Plain field"></div>
+        <div class="sheet-item" style="min-width:220px"><span class="t-label t-muted">Hover</span><input class="input is-hover" value="Plain field"></div>
+        <div class="sheet-item" style="min-width:220px"><span class="t-label t-muted">Focus</span><input class="input is-focus" value="Plain field"></div>
+        <div class="sheet-item" style="min-width:220px"><span class="t-label t-muted">Error</span><input class="input" aria-invalid="true" value="Plain field"></div>
+        <div class="sheet-item" style="min-width:220px"><span class="t-label t-muted">Disabled</span><input class="input" disabled value="Plain field"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<p class="t-small"><a href="#top">Back to the list of screens</a></p>
+</main>
+</body>
+</html>
