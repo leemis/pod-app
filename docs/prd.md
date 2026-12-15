@@ -34,6 +34,7 @@ Engineering approved 2026-12-15: the founder said "Yes, looks right" to the Simp
 Stories stop, 2026-12-15. Pace: build straight through (no planned stops in a batch; a demo is offered at each batch's end).
 Full tests: on GitHub, for every pull request.
 Build approved 2026-12-15: the founder approved the story order STR-0 to STR-15 as written and said "build".
+Batch one, STR-0, 2026-12-15: the founder approved allowlisting the test fixture literal in the secret scan ("Yes, allowlist it"): add a .gitleaks.toml that extends gitleaks' default config and allowlists only the exact literal 0123456789abcdef, and remove .gitleaksignore. No other scan exception is approved.
 
 ## Users
 
