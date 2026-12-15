@@ -1,3 +1,61 @@
 #!/usr/bin/env bash
-printf "fill in checks/test\n" >&2
-exit 1
+# Full test suite: migrations on a fresh PGlite database, Vitest (unit and API), then Playwright.
+# `bash checks/test --plan` prints what would run and stops.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+SKIP_MESSAGE="Slow tests skipped on GitHub; they run on this computer before each merge."
+
+# Read `Full tests on:` from the spec on every run; only the founder changes that line.
+full_tests_on=$(grep -m1 '^Full tests on:' docs/spec.md 2>/dev/null | tr -d '\r' | sed 's/^Full tests on:[[:space:]]*//; s/[[:space:]]*$//' || true)
+e2e=run
+if [[ $full_tests_on == "this computer" && ${GITHUB_ACTIONS:-} == true ]]; then
+    e2e=skip
+fi
+
+if [[ ${1:-} == --plan ]]; then
+    printf 'full tests on: %s\nunit and api: run\nend-to-end: %s\n' "${full_tests_on:-unset}" "$e2e"
+    [[ $e2e == skip ]] && printf '%s\n' "$SKIP_MESSAGE"
+    exit 0
+fi
+
+use_node_24() {
+    local major
+    major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo none)
+    [[ $major == 24 ]] && return 0
+    if [[ -s ${NVM_DIR:-$HOME/.nvm}/nvm.sh ]]; then
+        # shellcheck disable=SC1091
+        . "${NVM_DIR:-$HOME/.nvm}/nvm.sh"
+        nvm install >/dev/null && nvm use >/dev/null && return 0
+    fi
+    printf 'checks/test: Node 24 is needed (found %s); install it or nvm\n' "$major" >&2
+    exit 1
+}
+use_node_24
+npm ci --no-audit --no-fund
+
+# A fresh in-memory test database for this run.
+PORT=${TEST_DB_PORT:-5433}
+node node_modules/@electric-sql/pglite-socket/dist/scripts/server.js --db=memory:// --port="$PORT" --max-connections=10 &
+db_pid=$!
+trap 'kill "$db_pid" 2>/dev/null || true' EXIT
+for _ in $(seq 1 60); do
+    if node -e "require('net').connect($PORT,'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"; then
+        break
+    fi
+    sleep 0.5
+done
+
+export DATABASE_URL="postgres://postgres@127.0.0.1:$PORT/postgres"
+export DATABASE_URL_UNPOOLED="$DATABASE_URL"
+export OUTSIDE_SERVICES=fake
+
+npm run db:migrate
+npm run test
+
+if [[ $e2e == skip ]]; then
+    printf '%s\n' "$SKIP_MESSAGE"
+    exit 0
+fi
+npx playwright install --with-deps chromium
+npm run test:e2e

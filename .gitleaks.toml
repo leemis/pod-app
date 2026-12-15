@@ -1,0 +1,13 @@
+# Secret-scan config. It keeps every gitleaks default rule and adds one
+# exception, approved by the founder on 2026-12-15 (STR-0 review round 2,
+# finding 1): the old CRON_SECRET test fixture "0123456789abcdef" from the
+# STR-0 tests commit, which recurs in committed review diffs. It is not a
+# secret. Add no other exception without the founder's approval.
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "STR-0 CRON_SECRET test fixture (founder-approved)"
+regexTarget = "secret"
+regexes = ['''^0123456789abcdef$''']
