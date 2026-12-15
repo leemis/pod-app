@@ -48,3 +48,4 @@ Every product screen and rule (STR-1 onward). Real calls to Claude, Eleven Music
 - Tier: Simple. Stack and rules: `docs/spec.md`, `rules/nextjs.md`.
 - `Full tests on:` is not yet set in `docs/spec.md`; the founder chooses at the stories stop. `checks/test` must read it each run whatever it says.
 - Open backlog items that touch this story: BUG-4 (rule 23 `maxDuration`), BUG-5 (local audio route vs rules 1 and 2). Follow the rules as written unless the founder rules otherwise.
+- Founder, 2026-12-15 (review round 2, finding 1): replace `.gitleaksignore` with a `.gitleaks.toml` that extends gitleaks' default config (`[extend] useDefault = true`) and allowlists only the exact literal `0123456789abcdef`, the old CRON_SECRET test fixture that recurs in committed review diffs. Keep every default rule. The founder approved this one exception and no other.
