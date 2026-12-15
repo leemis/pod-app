@@ -1,3 +1,4 @@
+Full tests on: GitHub
 Chosen tier: Simple
 Chosen stack: TypeScript, Next.js (App Router), Postgres on Neon, Vercel Blob; Claude for takeaways and lyrics; ElevenLabs Eleven Music for the track
 Chosen host: Vercel

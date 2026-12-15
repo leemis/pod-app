@@ -31,6 +31,9 @@ Settings, 2026-12-15: product name = "Notes to Song" (the working name is now th
 Web address: the free vercel.app address Vercel gives the project; the exact name is known once the project is created. A custom domain may replace it later.
 API keys: later. The founder will create the Anthropic and ElevenLabs (paid plan) accounts and paste the keys into Vercel's environment settings before release.
 Engineering approved 2026-12-15: the founder said "Yes, looks right" to the Simple-tier engineering plan (spec round 4, spec-check round 4). BUG-3 to BUG-6 stay in the backlog.
+Stories stop, 2026-12-15. Pace: build straight through (no planned stops in a batch; a demo is offered at each batch's end).
+Full tests: on GitHub, for every pull request.
+Build approved 2026-12-15: the founder approved the story order STR-0 to STR-15 as written and said "build".
 
 ## Users
 
