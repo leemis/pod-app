@@ -1,0 +1,1926 @@
+cf8909a Add STR-4 tests: record the track and play it on the song page
+Tests: STR-4
+
+b6344f6 Record the track with Eleven Music and play it on the song page
+After the lyrics, makeSong asks the music service (music_v2_5) for the lyric
+parts with lengths adding up to 60 seconds, stores the MP3 (Vercel Blob with
+ttlDays 91, or .tmp/audio/ locally) and only then saves the song. The song
+page has the audio player: play/pause, seek bar, m:ss times, and "The song
+didn't load." with Try again. Tests run against the fake music service.
+
+a9444b6 Record the STR-4 build report (round 1)
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+
+
+diff --git a/README.md b/README.md
+index 5d181bd..113ac49 100644
+--- a/README.md
++++ b/README.md
+@@ -25,6 +25,8 @@ npm run dev                     # http://localhost:3000
+ 
+ The seed adds two song pages to walk: `/s/launchsync` (Country) and `/s/surprise01` (Surprise Me: Metal). With `OUTSIDE_SERVICES=fake`, a new song's takeaways are the first sentences of your notes; notes containing `[fake-takeaways:2]` show the "no clear takeaways" message. Both seed songs have lyrics; a database seeded before lyrics existed keeps its empty ones, so start from a fresh database to see them. A new song's fake lyrics sing your takeaways in a Verse and a Chorus; notes that start with `[fake-lyrics:swear-always]` show the failure message, and `[fake-lyrics:16]` gives exactly 16 lines.
+ 
++The fake music service returns `tests/fixtures/song.mp3`, 62 seconds of silence, so every song page has a working player (play/pause, seek, `0:00 / 1:02`). Without `BLOB_STORE_ID` the MP3s are kept in `.tmp/audio/` and served from `/api/dev/audio/<name>`, which answers 404 when a Blob store is connected. Seed songs get the same MP3; a database seeded before STR-4 keeps songs with no audio, which show "The song didn't load.", so start from a fresh database. Notes that start with `[fake-music:fail]` make the fake music service fail, and no song is saved. On Vercel the MP3 goes to Blob with a 91-day expiry (`ttlDays: 91`).
++
+ | Setting | Needed |
+ | --- | --- |
+ | `ANTHROPIC_API_KEY`, `ELEVENLABS_API_KEY` | always, unless `OUTSIDE_SERVICES=fake` |
+diff --git a/app/api/_respond.ts b/app/api/_respond.ts
+index 02a5923..e65809b 100644
+--- a/app/api/_respond.ts
++++ b/app/api/_respond.ts
+@@ -18,6 +18,8 @@ const STATUS: Record<ErrorCode, number> = {
+   text_model_failed: 500,
+   lyrics_invalid: 500,
+   lyrics_unclean: 500,
++  music_failed: 500,
++  audio_upload_failed: 500,
+   not_found: 404,
+ };
+ 
+diff --git a/app/api/dev/audio/[name]/route.ts b/app/api/dev/audio/[name]/route.ts
+new file mode 100644
+index 0000000..f2ea488
+--- /dev/null
++++ b/app/api/dev/audio/[name]/route.ts
+@@ -0,0 +1,48 @@
++import { getLocalAudio } from "@/lib/songs/get-song";
++import { respondError } from "../../../_respond";
++
++// GET /api/dev/audio/<name>: an MP3 from the local audio store (.tmp/audio/), for development and
++// tests. 404 unless the audio store is local. Answers byte ranges so the player can seek.
++
++type Context = { params: Promise<{ name: string }> };
++
++const RANGE = /^bytes=(\d*)-(\d*)$/;
++
++/** The requested byte range [start, end], or null for the whole file or a range that cannot be met. */
++function byteRange(header: string | null, size: number): { start: number; end: number } | "unsatisfiable" | null {
++  const match = header ? RANGE.exec(header.trim()) : null;
++  if (!match || (match[1] === "" && match[2] === "")) return null;
++  let start: number;
++  let end: number;
++  if (match[1] === "") {
++    // "bytes=-N": the last N bytes.
++    start = Math.max(0, size - Number(match[2]));
++    end = size - 1;
++  } else {
++    start = Number(match[1]);
++    end = match[2] === "" ? size - 1 : Math.min(Number(match[2]), size - 1);
++  }
++  if (start >= size || start > end) return "unsatisfiable";
++  return { start, end };
++}
++
++export async function GET(request: Request, { params }: Context): Promise<Response> {
++  try {
++    const audio = await getLocalAudio((await params).name);
++    const headers = new Headers({ "content-type": "audio/mpeg", "accept-ranges": "bytes", "cache-control": "no-store" });
++    const range = byteRange(request.headers.get("range"), audio.length);
++    if (range === "unsatisfiable") {
++      headers.set("content-range", `bytes */${audio.length}`);
++      return new Response(null, { status: 416, headers });
++    }
++    if (range) {
++      headers.set("content-range", `bytes ${range.start}-${range.end}/${audio.length}`);
++      headers.set("content-length", String(range.end - range.start + 1));
++      return new Response(Buffer.from(audio.subarray(range.start, range.end + 1)), { status: 206, headers });
++    }
++    headers.set("content-length", String(audio.length));
++    return new Response(Buffer.from(audio), { status: 200, headers });
++  } catch (error) {
++    return respondError(error);
++  }
++}
+diff --git a/app/app.css b/app/app.css
+index 387a23c..47f7edf 100644
+--- a/app/app.css
++++ b/app/app.css
+@@ -36,6 +36,17 @@ textarea.notes { min-height: 240px; resize: vertical; }
+ /* Song page */
+ .page-wide { max-width: 1040px; }
+ .song-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-5); align-items: start; }
++.player { display: grid; gap: var(--space-4); }
++.player-top { display: flex; align-items: center; gap: var(--space-4); }
++.art { display: grid; place-items: center; flex: none; width: 96px; height: 96px; border-radius: var(--radius-md); background: var(--color-primary); color: var(--color-on-primary); }
++.art .icon { width: calc(var(--size-icon) * 2); height: calc(var(--size-icon) * 2); }
++.player-controls { display: flex; align-items: center; gap: var(--space-4); }
++.player-seek { flex: 1; min-width: 0; display: grid; gap: var(--space-1); }
++/* The seek bar is drawn 6px tall but its hit area is a full 44px touch target. */
++.seek-hit { display: grid; align-items: center; min-height: var(--size-target); cursor: pointer; border-radius: var(--radius-sm); touch-action: none; }
++.seek-hit:focus-visible { outline: var(--focus-width) solid var(--color-focus); outline-offset: var(--focus-offset); }
++.times { display: flex; justify-content: space-between; font-size: var(--text-xs); color: var(--color-ink-muted); font-variant-numeric: tabular-nums; }
++.icon-fill { fill: currentColor; }
+ .lyrics { display: grid; gap: var(--space-4); }
+ .lyric-part { display: grid; gap: var(--space-1); }
+ .lyric-part .t-label { color: var(--color-ink-muted); }
+diff --git a/app/s/[code]/page.tsx b/app/s/[code]/page.tsx
+index da88f90..43ec5ae 100644
+--- a/app/s/[code]/page.tsx
++++ b/app/s/[code]/page.tsx
+@@ -2,6 +2,7 @@ import type { Metadata } from "next";
+ import { cookies } from "next/headers";
+ import { notFound } from "next/navigation";
+ import { Suspense } from "react";
++import { AudioPlayer } from "@/components/audio-player";
+ import { SongMadeAt } from "@/components/song-made-at";
+ import { SongLyrics } from "@/components/song-lyrics";
+ import { SongMakeYourOwn } from "@/components/song-make-your-own";
+@@ -12,7 +13,7 @@ import { getSong, type SongView } from "@/lib/songs/get-song";
+ import { VISITOR_COOKIE, readVisitorId } from "@/lib/songs/visitor";
+ 
+ // The song page (docs/mockup.html#teammate-song). Built on each request, never cached, and
+-// kept out of search engines (REQ-8 AC2, REQ-14 AC5). The player follows in STR-4.
++// kept out of search engines (REQ-8 AC2, REQ-14 AC5). The player shows the song's MP3 (REQ-8 AC4).
+ export const metadata: Metadata = {
+   robots: { index: false, follow: false },
+ };
+@@ -45,7 +46,10 @@ async function Song({ params }: Props) {
+         <h1>A {genreName(song.genre)} song from the notes</h1>
+       </div>
+       <div className="song-grid">
+-        <SongTakeaways takeaways={song.takeaways} />
++        <div className="stack">
++          <AudioPlayer src={song.audioUrl ?? ""}genre={song.genre} takeawayCount={song.takeaways.length} />
++          <SongTakeaways takeaways={song.takeaways} />
++        </div>
+         {song.lyrics && <SongLyrics parts={song.lyrics} />}
+       </div>
+     </>
+diff --git a/components/audio-player.tsx b/components/audio-player.tsx
+new file mode 100644
+index 0000000..9de367d
+--- /dev/null
++++ b/components/audio-player.tsx
+@@ -0,0 +1,179 @@
++"use client";
++
++// The song's audio player (REQ-8 AC4, docs/mockup.html#teammate-song): play/pause, a seek bar
++// and the elapsed and total time as m:ss. If the audio does not load it shows the REQ-11 AC5
++// message with Try again (#teammate-audio-failed). Every control works by keyboard, pointer and
++// touch, with 44 px targets (REQ-12 AC2).
++import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
++import { formatClock } from "@/lib/shared/format-time";
++import { genreName, type NamedGenreId } from "@/lib/shared/genres";
++import { MESSAGES } from "@/lib/shared/messages";
++import { GENRE_ICONS } from "./genre-tiles";
++import { Icon } from "./icon";
++import { ProgressBar } from "./progress-bar";
++
++type Props = { src: string; genre: NamedGenreId; takeawayCount: number };
++
++type Status = "loading" | "ready" | "failed";
++
++/** Seconds moved by an arrow key, and by Page Up / Page Down. */
++const STEP = 5;
++const BIG_STEP = 10;
++
++export function AudioPlayer({ src, genre, takeawayCount }: Props) {
++  const audioRef = useRef<HTMLAudioElement>(null);
++  const playRef = useRef<HTMLButtonElement>(null);
++  const retried = useRef(false);
++  const [status, setStatus] = useState<Status>(src ? "loading" : "failed");
++  const [playing, setPlaying] = useState(false);
++  const [time, setTime] = useState(0);
++  const [duration, setDuration] = useState(0);
++  const total = Number.isFinite(duration) && duration > 0 ? duration : 0;
++  const name = genreName(genre);
++
++  // The audio may finish loading, or fail, before React attaches its handlers.
++  useEffect(() => {
++    const audio = audioRef.current;
++    if (!audio || !src) return;
++    if (audio.error) setStatus("failed");
++    else if (audio.readyState >= HTMLMediaElement.HAVE_METADATA) {
++      setDuration(audio.duration);
++      setStatus("ready");
++    }
++  }, [src]);
++
++  // After Try again, keyboard focus moves to the play button once it is back.
++  useEffect(() => {
++    if (status === "ready" && retried.current) {
++      retried.current = false;
++      playRef.current?.focus();
++    }
++  }, [status]);
++
++  function togglePlay() {
++    const audio = audioRef.current;
++    if (!audio) return;
++    if (audio.paused) audio.play().catch(() => setPlaying(false));
++    else audio.pause();
++  }
++
++  function seekTo(seconds: number) {
++    const audio = audioRef.current;
++    if (!audio || total === 0) return;
++    const to = Math.min(total, Math.max(0, seconds));
++    audio.currentTime = to;
++    setTime(to);
++  }
++
++  function onSeekKey(event: KeyboardEvent<HTMLDivElement>) {
++    const now = audioRef.current?.currentTime ?? time;
++    const moves: Record<string, number> = {
++      ArrowRight: now + STEP,
++      ArrowUp: now + STEP,
++      ArrowLeft: now - STEP,
++      ArrowDown: now - STEP,
++      PageUp: now + BIG_STEP,
++      PageDown: now - BIG_STEP,
++      Home: 0,
++      End: total,
++    };
++    if (!(event.key in moves)) return;
++    event.preventDefault();
++    seekTo(moves[event.key]);
++  }
++
++  function seekToPointer(event: PointerEvent<HTMLDivElement>) {
++    const rect = event.currentTarget.getBoundingClientRect();
++    if (rect.width === 0) return;
++    seekTo(((event.clientX - rect.left) / rect.width) * total);
++  }
++
++  function retry() {
++    const audio = audioRef.current;
++    if (!audio || !src) return;
++    retried.current = true;
++    setStatus("loading");
++    audio.load();
++  }
++
++  return (
++    <div className="card player">
++      <audio
++        ref={audioRef}
++        src={src || undefined}
++        preload="metadata"
++        onLoadedMetadata={(e) => {
++          setDuration(e.currentTarget.duration);
++          setStatus("ready");
++        }}
++        onDurationChange={(e) => setDuration(e.currentTarget.duration)}
++        onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
++        onPlay={() => setPlaying(true)}
++        onPause={() => setPlaying(false)}
++        onEnded={() => setPlaying(false)}
++        onError={() => {
++          setPlaying(false);
++          setStatus("failed");
++        }}
++      />
++      <div className="player-top">
++        <div className="art" role="img" aria-label={`${name} song art`}>
++          <Icon name={GENRE_ICONS[genre]} />
++        </div>
++        <div>
++          <div className="t-heading">{name}</div>
++          <div className="t-small t-muted">
++            {takeawayCount} takeaways{status === "ready" && total > 0 ? ` Â· ${formatClock(total)}` : ""}
++          </div>
++        </div>
++      </div>
++      {status === "failed" ? (
++        <div className="alert" role="alert">
++          <Icon name="alert" />
++          <span className="alert-text">{MESSAGES.audioFailed}</span>
++          <button className="btn btn-secondary" type="button" onClick={retry}>
++            {MESSAGES.tryAgain}
++          </button>
++        </div>
++      ) : (
++        <div className="player-controls">
++          <button
++            ref={playRef}
++            className="btn btn-primary btn-icon btn-lg"
++            type="button"
++            aria-label={playing ? "Pause" : "Play"}
++            onClick={togglePlay}
++          >
++            <Icon name={playing ? "pause" : "play"} fill={!playing} />
++          </button>
++          <div className="player-seek">
++            <div
++              className="seek-hit"
++              role="slider"
++              aria-label="Seek"
++              aria-valuemin={0}
++              aria-valuemax={Math.round(total)}
++              aria-valuenow={Math.round(Math.min(time, total))}
++              aria-valuetext={`${formatClock(time)} of ${formatClock(total)}`}
++              tabIndex={0}
++              onKeyDown={onSeekKey}
++              onPointerDown={(e) => {
++                e.currentTarget.setPointerCapture(e.pointerId);
++                seekToPointer(e);
++              }}
++              onPointerMove={(e) => {
++                if (e.currentTarget.hasPointerCapture(e.pointerId)) seekToPointer(e);
++              }}
++            >
++              <ProgressBar value={total > 0 ? (time / total) * 100 : 0} />
++            </div>
++            <div className="times">
++              <span>{formatClock(time)}</span>
++              <span>{formatClock(total)}</span>
++            </div>
++          </div>
++        </div>
++      )}
++    </div>
++  );
++}
+diff --git a/components/genre-tiles.tsx b/components/genre-tiles.tsx
+index 3bd0761..9af3e4c 100644
+--- a/components/genre-tiles.tsx
++++ b/components/genre-tiles.tsx
+@@ -3,7 +3,8 @@
+ import { GENRES, type GenreId } from "@/lib/shared/genres";
+ import { Icon, type IconName } from "./icon";
+ 
+-const ICONS: Record<GenreId, IconName> = {
++/** Each genre's icon: on its tile, and as the song art on the song page. */
++export const GENRE_ICONS: Record<GenreId, IconName> = {
+   country: "hat",
+   pop: "sparkle",
+   metal: "bolt",
+@@ -38,7 +39,7 @@ export function GenreTiles({ name, value, onChange, error }: Props) {
+               onChange={() => onChange(genre.id)}
+             />
+             <span className="genre-icon">
+-              <Icon name={ICONS[genre.id]} />
++              <Icon name={GENRE_ICONS[genre.id]} />
+             </span>
+             {genre.name}
+           </label>
+diff --git a/components/icon.tsx b/components/icon.tsx
+index fbab3fa..c2fe554 100644
+--- a/components/icon.tsx
++++ b/components/icon.tsx
+@@ -46,6 +46,13 @@ const PATHS = {
+       <path d="M4 4l5 5" />
+     </>
+   ),
++  play: <path d="M8 5v14l11-7z" />,
++  pause: (
++    <>
++      <path d="M8 5v14" />
++      <path d="M16 5v14" />
++    </>
++  ),
+   alert: (
+     <>
+       <circle cx="12" cy="12" r="9" />
+@@ -57,9 +64,10 @@ const PATHS = {
+ 
+ export type IconName = keyof typeof PATHS;
+ 
+-export function Icon({ name, small = false }: { name: IconName; small?: boolean }) {
++export function Icon({ name, small = false, fill = false }: { name: IconName; small?: boolean; fill?: boolean }) {
++  const className = ["icon", small && "icon-sm", fill && "icon-fill"].filter(Boolean).join(" ");
+   return (
+-    <svg className={small ? "icon icon-sm" : "icon"} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
++    <svg className={className} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+       {PATHS[name]}
+     </svg>
+   );
+diff --git a/components/progress-bar.tsx b/components/progress-bar.tsx
+new file mode 100644
+index 0000000..bf661a1
+--- /dev/null
++++ b/components/progress-bar.tsx
+@@ -0,0 +1,13 @@
++// The Clarity progress bar (docs/design/components.css). The one file allowed a style prop, and it
++// sets only --value (rules/nextjs.md rule 33). Used by the player's seek bar.
++import type { CSSProperties } from "react";
++
++/** value: 0 to 100. */
++export function ProgressBar({ value }: { value: number }) {
++  const percent = Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : 0;
++  return (
++    <div className="progress progress-primary" style={{ "--value": `${percent}%` } as CSSProperties}>
++      <span />
++    </div>
++  );
++}
+diff --git a/lib/db/songs.ts b/lib/db/songs.ts
+index 4a6391e..31064f7 100644
+--- a/lib/db/songs.ts
++++ b/lib/db/songs.ts
+@@ -27,7 +27,7 @@ export async function insertSong(row: NewSong): Promise<boolean> {
+ 
+ export type LiveSong = Pick<
+   typeof songs.$inferSelect,
+-  "code" | "genre" | "surprise" | "takeaways" | "lyrics" | "makerId" | "createdAt"
++  "code" | "genre" | "surprise" | "takeaways" | "lyrics" | "audioUrl" | "makerId" | "createdAt"
+ >;
+ 
+ /** The song with this link code, if it is younger than 90 days. */
+@@ -39,6 +39,7 @@ export async function findLiveSong(code: string): Promise<LiveSong | undefined>
+       surprise: songs.surprise,
+       takeaways: songs.takeaways,
+       lyrics: songs.lyrics,
++      audioUrl: songs.audioUrl,
+       makerId: songs.makerId,
+       createdAt: songs.createdAt,
+     })
+diff --git a/lib/services/audio-store.ts b/lib/services/audio-store.ts
+new file mode 100644
+index 0000000..7914adf
+--- /dev/null
++++ b/lib/services/audio-store.ts
+@@ -0,0 +1,68 @@
++import "server-only";
++import { mkdir, readFile, writeFile } from "node:fs/promises";
++import { join } from "node:path";
++import { put } from "@vercel/blob";
++
++// Where a song's MP3 is kept: Vercel Blob when a store is connected, otherwise .tmp/audio/ for
++// development and tests (docs/spec.md, Configuration). It gets a file name and the MP3, nothing
++// else: never the notes (rule 16). The local store is the only code that writes to disk (rule 19).
++
++/** Blob deletes the file by itself 91 days after upload (rule 20, REQ-13 AC3). */
++export const AUDIO_TTL_DAYS = 91;
++
++export type AudioStore = {
++  /** Stores the MP3 and returns the address the player loads it from. */
++  put(name: string, audio: Uint8Array): Promise<string>;
++};
++
++export type LocalAudioStore = AudioStore & {
++  /** The stored MP3, or null when there is none of that name. */
++  read(name: string): Promise<Uint8Array | null>;
++};
++
++const AUDIO_NAME = /^[A-Za-z0-9-]{1,64}\.mp3$/;
++
++/** A plain file name ending in .mp3: no folders, so a request can never leave the audio folder. */
++export function isAudioName(name: string): boolean {
++  return AUDIO_NAME.test(name);
++}
++
++export function blobAudioStore(storeId: string, putBlob: typeof put = put): AudioStore {
++  return {
++    async put(name, audio) {
++      const result = await putBlob(`audio/${name}`, Buffer.from(audio), {
++        access: "public",
++        contentType: "audio/mpeg",
++        ttlDays: AUDIO_TTL_DAYS,
++        storeId,
++        addRandomSuffix: true,
++      });
++      return result.url;
++    },
++  };
++}
++
++export const LOCAL_AUDIO_DIR = join(process.cwd(), ".tmp", "audio");
++
++/** The address app/api/dev/audio/[name]/route.ts serves a local file from. */
++export const LOCAL_AUDIO_PATH = "/api/dev/audio/";
++
++export function localAudioStore(dir: string = LOCAL_AUDIO_DIR): LocalAudioStore {
++  return {
++    async put(name, audio) {
++      if (!isAudioName(name)) throw new Error("bad audio file name");
++      await mkdir(dir, { recursive: true });
++      await writeFile(join(dir, name), audio);
++      return `${LOCAL_AUDIO_PATH}${name}`;
++    },
++    async read(name) {
++      if (!isAudioName(name)) return null;
++      try {
++        return new Uint8Array(await readFile(join(dir, name)));
++      } catch (error) {
++        if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
++        throw error;
++      }
++    },
++  };
++}
+diff --git a/lib/services/index.ts b/lib/services/index.ts
+index 5427761..40cdaa7 100644
+--- a/lib/services/index.ts
++++ b/lib/services/index.ts
+@@ -1,9 +1,11 @@
+ import "server-only";
+ import { getConfig } from "@/lib/config";
++import { blobAudioStore, localAudioStore, type AudioStore } from "./audio-store";
++import { elevenMusic, fakeMusic, type Music } from "./music";
+ import { claudeTextModel, fakeTextModel, type TextModel } from "./text-model";
+ 
+ // Picks the real or fake outside services from config. OUTSIDE_SERVICES=fake is refused in
+-// production by lib/config.ts. Music and the audio store arrive with STR-4 and are chosen here too.
++// production by lib/config.ts. The audio store is Blob when a store is connected, else local.
+ 
+ export type ServiceKinds = {
+   textModel: "claude" | "fake";
+@@ -28,3 +30,21 @@ export function getTextModel(): TextModel {
+   // lib/config.ts refuses to load without the key unless the services are fake.
+   return claudeTextModel(config.anthropicApiKey as string);
+ }
++
++export function getMusic(): Music {
++  const config = getConfig();
++  if (config.outsideServices === "fake") return fakeMusic;
++  // lib/config.ts refuses to load without the key unless the services are fake.
++  return elevenMusic(config.elevenlabsApiKey as string);
++}
++
++export function getAudioStore(): AudioStore {
++  const { blobStoreId } = getConfig();
++  return blobStoreId ? blobAudioStore(blobStoreId) : localAudioStore();
++}
++
++/** A locally stored MP3; null when the audio store is Blob or there is no such file. */
++export async function readLocalAudio(name: string): Promise<Uint8Array | null> {
++  if (getConfig().blobStoreId) return null;
++  return localAudioStore().read(name);
++}
+diff --git a/lib/services/music.ts b/lib/services/music.ts
+new file mode 100644
+index 0000000..fdc9122
+--- /dev/null
++++ b/lib/services/music.ts
+@@ -0,0 +1,69 @@
++import "server-only";
++import { readFile } from "node:fs/promises";
++import { join } from "node:path";
++import { ElevenLabsClient } from "@elevenlabs/elevenlabs-js";
++import type { NamedGenreId } from "@/lib/shared/genres";
++
++// The music service: Eleven Music in production, a fake in tests and previews (rule 4, rule 37).
++// It takes the lyric parts with their lengths and the genre, and returns the MP3.
++
++export const MUSIC_MODEL = "music_v2_5";
++
++export type MusicSection = { label: string; lines: string[]; durationMs: number };
++
++export type MusicRequest = { genre: NamedGenreId; sections: MusicSection[] };
++
++export type Music = {
++  compose(request: MusicRequest): Promise<Uint8Array>;
++};
++
++// How each genre sounds (REQ-6 AC2). The first chunk's styles set the song's direction.
++const GENRE_STYLES: Record<NamedGenreId, string[]> = {
++  country: ["country", "acoustic guitar", "fiddle", "warm male vocals", "storytelling", "upbeat", "singalong chorus"],
++  pop: ["pop", "catchy hook", "bright synths", "punchy drums", "clear female vocals", "upbeat", "radio-ready"],
++  metal: ["heavy metal", "distorted guitars", "double kick drums", "powerful vocals", "epic", "intense", "fast"],
++  rock: ["rock", "electric guitars", "driving drums", "anthemic", "confident vocals", "big chorus", "energetic"],
++  christmas: ["christmas", "sleigh bells", "festive", "warm vocals", "jolly", "orchestral pop", "singalong chorus"],
++};
++const SHARED_STYLES = ["sung vocals", "clear lyrics", "great production quality"];
++
++async function collect(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> {
++  const chunks: Uint8Array[] = [];
++  for await (const chunk of stream) chunks.push(chunk);
++  return new Uint8Array(Buffer.concat(chunks));
++}
++
++export function elevenMusic(apiKey: string): Music {
++  const client = new ElevenLabsClient({ apiKey, maxRetries: 2 });
++  return {
++    async compose({ genre, sections }) {
++      const stream = await client.music.compose({
++        modelId: MUSIC_MODEL,
++        compositionPlan: {
++          chunks: sections.map((section, i) => ({
++            text: [`[${section.label}]`, ...section.lines].join("\n"),
++            durationMs: section.durationMs,
++            positiveStyles: i === 0 ? [...GENRE_STYLES[genre], ...SHARED_STYLES] : GENRE_STYLES[genre].slice(0, 3),
++          })),
++        },
++      });
++      return collect(stream);
++    },
++  };
++}
++
++// The fake returns tests/fixtures/song.mp3, a silent 62-second MP3. A lyric line holding
++// [fake-music:fail] makes it fail, so tests can check what happens then. The marker travels from
++// the notes: without a takeaways marker the fake lyrics sing the notes' first sentences.
++const FAIL_MARKER = "[fake-music:fail]";
++
++export const FAKE_TRACK_PATH = join(process.cwd(), "tests", "fixtures", "song.mp3");
++
++export const fakeMusic: Music = {
++  async compose({ sections }) {
++    if (sections.some((s) => s.lines.some((line) => line.includes(FAIL_MARKER)))) {
++      throw new Error("fake music service failure");
++    }
++    return new Uint8Array(await readFile(FAKE_TRACK_PATH));
++  },
++};
+diff --git a/lib/shared/errors.ts b/lib/shared/errors.ts
+index 4b3155b..dfe56c2 100644
+--- a/lib/shared/errors.ts
++++ b/lib/shared/errors.ts
+@@ -19,6 +19,9 @@ export const ERROR_CODES = [
+   // The lyrics (REQ-5): the reply broke the rules, or both attempts failed the clean check
+   "lyrics_invalid",
+   "lyrics_unclean",
++  // The track (REQ-6): the music service failed, or storing the MP3 failed
++  "music_failed",
++  "audio_upload_failed",
+   // Song links (REQ-11 AC4)
+   "not_found",
+ ] as const;
+diff --git a/lib/shared/format-time.ts b/lib/shared/format-time.ts
+index 0312b53..8adcc9a 100644
+--- a/lib/shared/format-time.ts
++++ b/lib/shared/format-time.ts
+@@ -9,3 +9,9 @@ export function formatMadeAt(when: Date, timeZone?: string): string {
+   // Built from parts so the space before AM/PM is a plain space on every engine.
+   return `${date.format(when)} at ${part("hour")}:${part("minute")} ${part("dayPeriod").toUpperCase()}`;
+ }
++
++/** A playing time as m:ss, like "0:24" or "1:02" (REQ-8 AC4). Unknown or negative times are "0:00". */
++export function formatClock(seconds: number): string {
++  const whole = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0;
++  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
++}
+diff --git a/lib/shared/messages.ts b/lib/shared/messages.ts
+index e4fce51..ad9e495 100644
+--- a/lib/shared/messages.ts
++++ b/lib/shared/messages.ts
+@@ -16,6 +16,9 @@ export const MESSAGES = {
+   // REQ-11 AC4, split into the page's heading and its line, as in the mockup
+   notFoundTitle: "We can't find this song",
+   notFoundBody: "The link may be mistyped, or the song is no longer available.",
++  // REQ-11 AC5
++  audioFailed: "The song didn't load.",
++  tryAgain: "Try again",
+ } as const;
+ 
+ export function notesMessage(problem: NotesProblem): string {
+diff --git a/lib/songs/get-song.ts b/lib/songs/get-song.ts
+index 2de0742..1d2511f 100644
+--- a/lib/songs/get-song.ts
++++ b/lib/songs/get-song.ts
+@@ -1,5 +1,6 @@
+ import "server-only";
+ import { findLiveSong } from "@/lib/db/songs";
++import { readLocalAudio } from "@/lib/services";
+ import { SongError } from "@/lib/shared/errors";
+ import { isNamedGenreId, type NamedGenreId } from "@/lib/shared/genres";
+ import { lyricsFromText, type LyricPart } from "@/lib/shared/lyrics";
+@@ -18,6 +19,8 @@ export type SongView = {
+   takeaways: string[];
+   /** The lyrics in labelled parts (REQ-5 AC3); absent for a song stored without lyrics. */
+   lyrics?: LyricPart[];
++  /** The MP3's address; absent for a song stored without audio, which the player shows as not loaded. */
++  audioUrl?: string;
+   isMaker: boolean;
+ };
+ 
+@@ -41,6 +44,17 @@ export async function getSong(code: string, visitorId: string | null): Promise<S
+     madeAt: song.createdAt.toISOString(),
+     takeaways: song.takeaways,
+     ...(lyrics.length > 0 ? { lyrics } : {}),
++    ...(song.audioUrl ? { audioUrl: song.audioUrl } : {}),
+     isMaker: isMaker(visitorId, song.makerId),
+   };
+ }
++
++/**
++ * A locally stored MP3, for app/api/dev/audio/[name]/route.ts. Throws not_found when the audio
++ * store is Blob, the name is not a plain .mp3 file name, or there is no such file.
++ */
++export async function getLocalAudio(name: string): Promise<Uint8Array> {
++  const audio = await readLocalAudio(name);
++  if (!audio) throw new SongError("not_found");
++  return audio;
++}
+diff --git a/lib/songs/make-song.ts b/lib/songs/make-song.ts
+index fc4b6d4..ae282fb 100644
+--- a/lib/songs/make-song.ts
++++ b/lib/songs/make-song.ts
+@@ -1,21 +1,27 @@
+ import "server-only";
+-import { randomInt } from "node:crypto";
++import { randomBytes, randomInt } from "node:crypto";
+ import { insertSong } from "@/lib/db/songs";
+ import { log } from "@/lib/log";
++import { getAudioStore, getMusic } from "@/lib/services";
++import type { MusicRequest } from "@/lib/services/music";
+ import { SongError } from "@/lib/shared/errors";
+ import { NAMED_GENRES, isGenreId, type GenreId, type NamedGenreId } from "@/lib/shared/genres";
+ import { checkNotes } from "@/lib/shared/notes";
+-import { lyricsToText } from "@/lib/shared/lyrics";
++import { lyricsToText, type LyricPart } from "@/lib/shared/lyrics";
+ import { newLinkCode } from "./link-code";
+ import { writeLyrics } from "./lyrics";
+ import { findTakeaways } from "./takeaways";
+ 
+ // Making a song (docs/spec.md, "The path of one request"). The notes live only in this
+ // request's memory: they go to the text model and nowhere else (REQ-13 AC1).
+-// The lyrics are written from the takeaways (REQ-5). The track (STR-4) fills its column later.
++// The lyrics are written from the takeaways (REQ-5), the track is recorded from the lyrics (REQ-6)
++// and stored, and only then is the song saved: a failure leaves no song row.
+ 
+ const CODE_ATTEMPTS = 5;
+ 
++/** The track's length: about 60 seconds (REQ-6 AC1). The service keeps to the part lengths. */
++export const TRACK_MS = 60_000;
++
+ export type MakeInput = { notes: string; genre: string; visitorId: string };
+ 
+ /** The genre the song is sung in. Surprise Me picks one of the five named genres (REQ-3 AC4). */
+@@ -24,6 +30,45 @@ export function pickGenre(genre: GenreId): { genre: NamedGenreId; surprise: bool
+   return { genre, surprise: false };
+ }
+ 
++/**
++ * The request to the music service: every lyric part with a length in whole milliseconds, shared
++ * by line count and adding up to exactly 60 seconds. With at most 16 lines each part gets at least
++ * 3.75 seconds, above the service's 3-second minimum.
++ */
++export function musicRequest(parts: LyricPart[], genre: NamedGenreId): MusicRequest {
++  const totalLines = parts.reduce((sum, p) => sum + p.lines.length, 0);
++  let given = 0;
++  const sections = parts.map((part, i) => {
++    const durationMs =
++      i === parts.length - 1 ? TRACK_MS - given : Math.floor((TRACK_MS * part.lines.length) / totalLines);
++    given += durationMs;
++    return { label: part.label, lines: part.lines, durationMs };
++  });
++  return { genre, sections };
++}
++
++async function recordTrack(parts: LyricPart[], genre: NamedGenreId): Promise<Uint8Array> {
++  const started = Date.now();
++  try {
++    const audio = await getMusic().compose(musicRequest(parts, genre));
++    log.info("track_recorded", { ms: Date.now() - started });
++    return audio;
++  } catch {
++    log.error("music_failed", { code: "music_failed", ms: Date.now() - started });
++    throw new SongError("music_failed");
++  }
++}
++
++/** Stores the MP3 under a random name, unrelated to the notes or the link code. */
++async function storeTrack(audio: Uint8Array): Promise<string> {
++  try {
++    return await getAudioStore().put(`${randomBytes(16).toString("hex")}.mp3`, audio);
++  } catch {
++    log.error("audio_upload_failed", { code: "audio_upload_failed" });
++    throw new SongError("audio_upload_failed");
++  }
++}
++
+ export async function makeSong({ notes, genre, visitorId }: MakeInput): Promise<{ code: string }> {
+   const started = Date.now();
+   const problem = checkNotes(notes);
+@@ -32,7 +77,9 @@ export async function makeSong({ notes, genre, visitorId }: MakeInput): Promise<
+ 
+   const sung = pickGenre(genre);
+   const takeaways = await findTakeaways(notes);
+-  const lyrics = lyricsToText(await writeLyrics(takeaways, sung.genre));
++  const parts = await writeLyrics(takeaways, sung.genre);
++  const audioUrl = await storeTrack(await recordTrack(parts, sung.genre));
++  const lyrics = lyricsToText(parts);
+ 
+   for (let attempt = 0; attempt < CODE_ATTEMPTS; attempt++) {
+     const code = newLinkCode();
+@@ -42,7 +89,7 @@ export async function makeSong({ notes, genre, visitorId }: MakeInput): Promise<
+       surprise: sung.surprise,
+       takeaways,
+       lyrics,
+-      audioUrl: "",
++      audioUrl,
+       makerId: visitorId,
+     });
+     if (saved) {
+diff --git a/package-lock.json b/package-lock.json
+index dfd9e92..5c38802 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -9,6 +9,8 @@
+       "version": "0.1.0",
+       "dependencies": {
+         "@anthropic-ai/sdk": "1.21.0",
++        "@elevenlabs/elevenlabs-js": "2.80.0",
++        "@vercel/blob": "2.9.0",
+         "drizzle-orm": "0.45.4",
+         "next": "16.5.1",
+         "obscenity": "0.4.4",
+@@ -626,6 +628,18 @@
+         "@electric-sql/pglite-pgvector": "0.1.3"
+       }
+     },
++    "node_modules/@elevenlabs/elevenlabs-js": {
++      "version": "2.80.0",
++      "resolved": "https://registry.npmjs.org/@elevenlabs/elevenlabs-js/-/elevenlabs-js-2.80.0.tgz",
++      "integrity": "sha512-0ZeOpmQ2yanafeJxO/sZ7P/okylNyO5U1zTuAh1olfwUuA4IDuJ9yNYbL/efd3yg1UjcQXNAmlEGl4UESjQ/Xw==",
++      "license": "MIT",
++      "dependencies": {
++        "ws": "^8.18.3"
++      },
++      "engines": {
++        "node": ">=18.0.0"
++      }
++    },
+     "node_modules/@emnapi/runtime": {
+       "version": "1.11.3",
+       "resolved": "https://registry.npmjs.org/@emnapi/runtime/-/runtime-1.11.3.tgz",
+@@ -3750,6 +3764,68 @@
+         "win32"
+       ]
+     },
++    "node_modules/@vercel/blob": {
++      "version": "2.9.0",
++      "resolved": "https://registry.npmjs.org/@vercel/blob/-/blob-2.9.0.tgz",
++      "integrity": "sha512-o+1CMRlT8/RvGo1aGkFv40F7v3MLdSOaVaIccepBXWrXgonKId3hHKSKGQ+iBDPoSe03crmHfhpHtTs0CCXiig==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@vercel/oidc": "^3.6.1",
++        "async-retry": "^1.3.3",
++        "is-buffer": "^2.0.5",
++        "is-node-process": "^1.2.0",
++        "throttleit": "^2.1.0",
++        "undici": "^6.23.0"
++      },
++      "engines": {
++        "node": ">=20.0.0"
++      }
++    },
++    "node_modules/@vercel/cli-config": {
++      "version": "0.3.1",
++      "resolved": "https://registry.npmjs.org/@vercel/cli-config/-/cli-config-0.3.1.tgz",
++      "integrity": "sha512-sISbygqlFXYb8qfPu/+2Cf/A8IjrlAuZePdag3EDQr2PRA455s7UZtl9Ro674CWsB/saBRmz3jEkw0YsQs8OoQ==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "xdg-app-paths": "5",
++        "zod": "4.1.11"
++      }
++    },
++    "node_modules/@vercel/cli-config/node_modules/zod": {
++      "version": "4.1.11",
++      "resolved": "https://registry.npmjs.org/zod/-/zod-4.1.11.tgz",
++      "integrity": "sha512-WPsqwxITS2tzx1bzhIKsEs19ABD5vmCVa4xBo2tq/SrV4RNZtfws1EnCWQXM6yh8bD08a1idvkB5MZSBiZsjwg==",
++      "license": "MIT",
++      "funding": {
++        "url": "https://github.com/sponsors/colinhacks"
++      }
++    },
++    "node_modules/@vercel/cli-exec": {
++      "version": "1.0.1",
++      "resolved": "https://registry.npmjs.org/@vercel/cli-exec/-/cli-exec-1.0.1.tgz",
++      "integrity": "sha512-g9XerViJ/paZujufXYcu5XYI2vU2rtB4sgdpjUHde5RnOkdmpu0ngH46LCFGHoPXO/C+qDPSczIHIRN+8Q2YKQ==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "execa": "5.1.1"
++      },
++      "engines": {
++        "node": ">= 18"
++      }
++    },
++    "node_modules/@vercel/oidc": {
++      "version": "3.8.10",
++      "resolved": "https://registry.npmjs.org/@vercel/oidc/-/oidc-3.8.10.tgz",
++      "integrity": "sha512-sPw1kIfQEA6/2dB+zlAJHnhhNBRJ8t/t4HfFvKO+g0EPBA7NbCKyGovuhgAV6Mnl865ka7HqCEguIy596czdAw==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@vercel/cli-config": "0.3.1",
++        "@vercel/cli-exec": "1.0.1",
++        "jose": "^5.9.6"
++      },
++      "engines": {
++        "node": ">= 20"
++      }
++    },
+     "node_modules/@vitest/mocker": {
+       "version": "5.1.2",
+       "resolved": "https://registry.npmjs.org/@vitest/mocker/-/mocker-5.1.2.tgz",
+@@ -4042,6 +4118,15 @@
+         "node": ">= 0.4"
+       }
+     },
++    "node_modules/async-retry": {
++      "version": "1.3.3",
++      "resolved": "https://registry.npmjs.org/async-retry/-/async-retry-1.3.3.tgz",
++      "integrity": "sha512-wfr/jstw9xNi/0teMHrRW7dsz3Lt5ARhYNZ2ewpadnhaIp5mbALhOAP+EAdsC7t4Z6wqsDVv9+W6gm1Dk9mEyw==",
++      "license": "MIT",
++      "dependencies": {
++        "retry": "0.13.1"
++      }
++    },
+     "node_modules/available-typed-arrays": {
+       "version": "1.0.7",
+       "resolved": "https://registry.npmjs.org/available-typed-arrays/-/available-typed-arrays-1.0.7.tgz",
+@@ -4309,7 +4394,6 @@
+       "version": "7.1.2",
+       "resolved": "https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.1.2.tgz",
+       "integrity": "sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==",
+-      "dev": true,
+       "license": "MIT",
+       "dependencies": {
+         "path-key": "^3.1.0",
+@@ -5855,6 +5939,35 @@
+         "node": ">=0.10.0"
+       }
+     },
++    "node_modules/execa": {
++      "version": "5.1.1",
++      "resolved": "https://registry.npmjs.org/execa/-/execa-5.1.1.tgz",
++      "integrity": "sha512-8uSpZZocAZRBAPIEINJj3Lo9HyGitllczc27Eh5YYojjMFMn8yHMDMaUHE2Jqfq05D/wucwI4JGURyXt1vchyg==",
++      "license": "MIT",
++      "dependencies": {
++        "cross-spawn": "^7.0.3",
++        "get-stream": "^6.0.0",
++        "human-signals": "^2.1.0",
++        "is-stream": "^2.0.0",
++        "merge-stream": "^2.0.0",
++        "npm-run-path": "^4.0.1",
++        "onetime": "^5.1.2",
++        "signal-exit": "^3.0.3",
++        "strip-final-newline": "^2.0.0"
++      },
++      "engines": {
++        "node": ">=10"
++      },
++      "funding": {
++        "url": "https://github.com/sindresorhus/execa?sponsor=1"
++      }
++    },
++    "node_modules/execa/node_modules/signal-exit": {
++      "version": "3.0.7",
++      "resolved": "https://registry.npmjs.org/signal-exit/-/signal-exit-3.0.7.tgz",
++      "integrity": "sha512-wnD2ZE+l+SPC/uoS0vXeE9L1+0wuaMqKlfz9AMUo38JsyLSBWSFcHR1Rri62LZc12vLr1gb3jl7iwQhgwpAbGQ==",
++      "license": "ISC"
++    },
+     "node_modules/expect-type": {
+       "version": "1.4.0",
+       "resolved": "https://registry.npmjs.org/expect-type/-/expect-type-1.4.0.tgz",
+@@ -6125,6 +6238,18 @@
+         "node": ">= 0.4"
+       }
+     },
++    "node_modules/get-stream": {
++      "version": "6.0.1",
++      "resolved": "https://registry.npmjs.org/get-stream/-/get-stream-6.0.1.tgz",
++      "integrity": "sha512-ts6Wi+2j3jQjqi70w5AlN8DFnkSwC+MqmxEzdEALB2qXZYV3X/b1CTfgPLGJNMeAWxdPfU8FO1ms3NUfaHCPYg==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=10"
++      },
++      "funding": {
++        "url": "https://github.com/sponsors/sindresorhus"
++      }
++    },
+     "node_modules/get-symbol-description": {
+       "version": "1.1.0",
+       "resolved": "https://registry.npmjs.org/get-symbol-description/-/get-symbol-description-1.1.0.tgz",
+@@ -6333,6 +6458,15 @@
+       "dev": true,
+       "license": "MIT"
+     },
++    "node_modules/human-signals": {
++      "version": "2.1.0",
++      "resolved": "https://registry.npmjs.org/human-signals/-/human-signals-2.1.0.tgz",
++      "integrity": "sha512-B4FFZ6q/T2jhhksgkbEW3HBvWIfDW85snkQgawt07S7J5QXTk6BkNV+0yAeZrM5QpMAdYlocGoljn0sJ/WQkFw==",
++      "license": "Apache-2.0",
++      "engines": {
++        "node": ">=10.17.0"
++      }
++    },
+     "node_modules/ignore": {
+       "version": "5.3.2",
+       "resolved": "https://registry.npmjs.org/ignore/-/ignore-5.3.2.tgz",
+@@ -6450,6 +6584,29 @@
+         "url": "https://github.com/sponsors/ljharb"
+       }
+     },
++    "node_modules/is-buffer": {
++      "version": "2.0.5",
++      "resolved": "https://registry.npmjs.org/is-buffer/-/is-buffer-2.0.5.tgz",
++      "integrity": "sha512-i2R6zNFDwgEHJyQUtJEk0XFi1i0dPFn/oqjK3/vPCcDeJvW5NQ83V8QbicfF1SupOaB0h8ntgBC2YiE7dfyctQ==",
++      "funding": [
++        {
++          "type": "github",
++          "url": "https://github.com/sponsors/feross"
++        },
++        {
++          "type": "patreon",
++          "url": "https://www.patreon.com/feross"
++        },
++        {
++          "type": "consulting",
++          "url": "https://feross.org/support"
++        }
++      ],
++      "license": "MIT",
++      "engines": {
++        "node": ">=4"
++      }
++    },
+     "node_modules/is-bun-module": {
+       "version": "2.0.0",
+       "resolved": "https://registry.npmjs.org/is-bun-module/-/is-bun-module-2.0.0.tgz",
+@@ -6625,6 +6782,12 @@
+         "url": "https://github.com/sponsors/ljharb"
+       }
+     },
++    "node_modules/is-node-process": {
++      "version": "1.2.0",
++      "resolved": "https://registry.npmjs.org/is-node-process/-/is-node-process-1.2.0.tgz",
++      "integrity": "sha512-Vg4o6/fqPxIjtxgUH5QLJhwZ7gW5diGCVlXpuUfELC62CuxM1iHcRe51f2W1FDy04Ai4KJkagKjx3XaqyfRKXw==",
++      "license": "MIT"
++    },
+     "node_modules/is-number": {
+       "version": "7.0.0",
+       "resolved": "https://registry.npmjs.org/is-number/-/is-number-7.0.0.tgz",
+@@ -6700,6 +6863,18 @@
+         "url": "https://github.com/sponsors/ljharb"
+       }
+     },
++    "node_modules/is-stream": {
++      "version": "2.0.1",
++      "resolved": "https://registry.npmjs.org/is-stream/-/is-stream-2.0.1.tgz",
++      "integrity": "sha512-hFoiJiTl63nn+kstHGBtewWSKnQLpyb155KHheA1l39uvtO9nWIop1p3udqPcUd/xbF1VLMO4n7OI6p7RbngDg==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=8"
++      },
++      "funding": {
++        "url": "https://github.com/sponsors/sindresorhus"
++      }
++    },
+     "node_modules/is-string": {
+       "version": "1.1.1",
+       "resolved": "https://registry.npmjs.org/is-string/-/is-string-1.1.1.tgz",
+@@ -6808,7 +6983,6 @@
+       "version": "2.0.0",
+       "resolved": "https://registry.npmjs.org/isexe/-/isexe-2.0.0.tgz",
+       "integrity": "sha512-RHxMLp9lnKHGHRng9QFhRCMbYAcVpn69smSGcq3f36xjgVVWThj4qqLbTLlq7Ssj8B+fIQ1EuCEGI2lKsyQeIw==",
+-      "dev": true,
+       "license": "ISC"
+     },
+     "node_modules/iterator.prototype": {
+@@ -6829,6 +7003,15 @@
+         "node": ">= 0.4"
+       }
+     },
++    "node_modules/jose": {
++      "version": "5.10.0",
++      "resolved": "https://registry.npmjs.org/jose/-/jose-5.10.0.tgz",
++      "integrity": "sha512-s+3Al/p9g32Iq+oqXxkW//7jk2Vig6FF1CFqzVXoTUXt2qz89YWbL+OwS17NFYEvxC35n0FKeGO2LGYSxeM2Gg==",
++      "license": "MIT",
++      "funding": {
++        "url": "https://github.com/sponsors/panva"
++      }
++    },
+     "node_modules/js-tokens": {
+       "version": "4.0.0",
+       "resolved": "https://registry.npmjs.org/js-tokens/-/js-tokens-4.0.0.tgz",
+@@ -7323,6 +7506,12 @@
+       "dev": true,
+       "license": "CC0-1.0"
+     },
++    "node_modules/merge-stream": {
++      "version": "2.0.0",
++      "resolved": "https://registry.npmjs.org/merge-stream/-/merge-stream-2.0.0.tgz",
++      "integrity": "sha512-abv/qOcuPfk3URPfDzmZU1LKmuw8kT+0nIHvKrKgFrwifol/doWcdA4ZqsWQ8ENrFKkd67Mfpo/LovbIUsbt3w==",
++      "license": "MIT"
++    },
+     "node_modules/merge2": {
+       "version": "1.4.1",
+       "resolved": "https://registry.npmjs.org/merge2/-/merge2-1.4.1.tgz",
+@@ -7347,6 +7536,15 @@
+         "node": ">=8.6"
+       }
+     },
++    "node_modules/mimic-fn": {
++      "version": "2.1.0",
++      "resolved": "https://registry.npmjs.org/mimic-fn/-/mimic-fn-2.1.0.tgz",
++      "integrity": "sha512-OqbOk5oEQeAZ8WXWydlu9HJjz9WVdEIvamMCcXmuqUYjTknH/sqsWvhQ3vgwKFRR1HpjvNBKQ37nbJgYzGqGcg==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=6"
++      }
++    },
+     "node_modules/minimatch": {
+       "version": "11.0.13",
+       "resolved": "https://registry.npmjs.org/minimatch/-/minimatch-11.0.13.tgz",
+@@ -7535,6 +7733,18 @@
+         "node": ">=18"
+       }
+     },
++    "node_modules/npm-run-path": {
++      "version": "4.0.1",
++      "resolved": "https://registry.npmjs.org/npm-run-path/-/npm-run-path-4.0.1.tgz",
++      "integrity": "sha512-S48WzZW777zhNIrn7gxOlISNAqi9ZC/uQFnRdbeIHhZhCA6UqpkOT8T1G7BvfdgP4Er8gF4sUbaS0i7QvIfCWw==",
++      "license": "MIT",
++      "dependencies": {
++        "path-key": "^3.0.0"
++      },
++      "engines": {
++        "node": ">=8"
++      }
++    },
+     "node_modules/object-assign": {
+       "version": "4.1.1",
+       "resolved": "https://registry.npmjs.org/object-assign/-/object-assign-4.1.1.tgz",
+@@ -7681,6 +7891,21 @@
+         "node": ">=12.20.0"
+       }
+     },
++    "node_modules/onetime": {
++      "version": "5.1.2",
++      "resolved": "https://registry.npmjs.org/onetime/-/onetime-5.1.2.tgz",
++      "integrity": "sha512-kbpaSSGJTWdAY5KPVeMOKXSrPtr8C8C7wodJbcsd51jRnmD+GZu8Y0VoU6Dm5Z4vWr0Ig/1NKuWRKf7j5aaYSg==",
++      "license": "MIT",
++      "dependencies": {
++        "mimic-fn": "^2.1.0"
++      },
++      "engines": {
++        "node": ">=6"
++      },
++      "funding": {
++        "url": "https://github.com/sponsors/sindresorhus"
++      }
++    },
+     "node_modules/optionator": {
+       "version": "0.9.4",
+       "resolved": "https://registry.npmjs.org/optionator/-/optionator-0.9.4.tgz",
+@@ -7699,6 +7924,15 @@
+         "node": ">= 0.8.0"
+       }
+     },
++    "node_modules/os-paths": {
++      "version": "4.4.0",
++      "resolved": "https://registry.npmjs.org/os-paths/-/os-paths-4.4.0.tgz",
++      "integrity": "sha512-wrAwOeXp1RRMFfQY8Sy7VaGVmPocaLwSFOYCGKSyo8qmJ+/yaafCl5BCA1IQZWqFSRBrKDYFeR9d/VyQzfH/jg==",
++      "license": "MIT",
++      "engines": {
++        "node": ">= 6.0"
++      }
++    },
+     "node_modules/own-keys": {
+       "version": "1.0.2",
+       "resolved": "https://registry.npmjs.org/own-keys/-/own-keys-1.0.2.tgz",
+@@ -7764,7 +7998,6 @@
+       "version": "3.1.1",
+       "resolved": "https://registry.npmjs.org/path-key/-/path-key-3.1.1.tgz",
+       "integrity": "sha512-ojmeN0qd+y0jszEtoY48r0Peq5dwMEkIlCOu6Q5f41lfkswXuKtYrhgoTpLnyIcHm24Uhqx+5Tqm2InSwLhE6Q==",
+-      "dev": true,
+       "license": "MIT",
+       "engines": {
+         "node": ">=8"
+@@ -8217,6 +8450,15 @@
+         "url": "https://github.com/privatenumber/resolve-pkg-maps?sponsor=1"
+       }
+     },
++    "node_modules/retry": {
++      "version": "0.13.1",
++      "resolved": "https://registry.npmjs.org/retry/-/retry-0.13.1.tgz",
++      "integrity": "sha512-XQBQ3I8W1Cge0Seh+6gjj03LbmRFWuoszgK9ooCpwYIrhhoO80pfq4cUkU5DkknwfOfFteRwlZ56PYOGYyFWdg==",
++      "license": "MIT",
++      "engines": {
++        "node": ">= 4"
++      }
++    },
+     "node_modules/reusify": {
+       "version": "1.1.0",
+       "resolved": "https://registry.npmjs.org/reusify/-/reusify-1.1.0.tgz",
+@@ -8471,7 +8713,6 @@
+       "version": "2.0.0",
+       "resolved": "https://registry.npmjs.org/shebang-command/-/shebang-command-2.0.0.tgz",
+       "integrity": "sha512-kHxr2zZpYtdmrN1qDjrrX/Z1rR1kG8Dx+gkpK1G4eXmvXswmcE1hTWBWYUzlraYw1/yZp6YuDY77YtvbN0dmDA==",
+-      "dev": true,
+       "license": "MIT",
+       "dependencies": {
+         "shebang-regex": "^3.0.0"
+@@ -8484,7 +8725,6 @@
+       "version": "3.0.0",
+       "resolved": "https://registry.npmjs.org/shebang-regex/-/shebang-regex-3.0.0.tgz",
+       "integrity": "sha512-7++dFhtcx3353uBaq8DDR4NuxBetBzC7ZQOhmTQInHEd6bSrXdiEyzCvG07Z44UYdLShWUyXt5M/yhz8ekcb1A==",
+-      "dev": true,
+       "license": "MIT",
+       "engines": {
+         "node": ">=8"
+@@ -8780,6 +9020,15 @@
+         "node": ">=4"
+       }
+     },
++    "node_modules/strip-final-newline": {
++      "version": "2.0.0",
++      "resolved": "https://registry.npmjs.org/strip-final-newline/-/strip-final-newline-2.0.0.tgz",
++      "integrity": "sha512-BrpvfNAE3dcvq7ll3xVumzjKjZQ5tI1sEUIKr3Uoks0XUl45St3FlatVqef9prk4jRDzhW6WZg+3bk93y6pLjA==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=6"
++      }
++    },
+     "node_modules/styled-jsx": {
+       "version": "5.1.6",
+       "resolved": "https://registry.npmjs.org/styled-jsx/-/styled-jsx-5.1.6.tgz",
+@@ -8912,6 +9161,18 @@
+         "url": "https://github.com/sponsors/ljharb"
+       }
+     },
++    "node_modules/throttleit": {
++      "version": "2.1.0",
++      "resolved": "https://registry.npmjs.org/throttleit/-/throttleit-2.1.0.tgz",
++      "integrity": "sha512-nt6AMGKW1p/70DF/hGBdJB57B8Tspmbp5gfJ8ilhLnt7kkr2ye7hzD6NVG8GGErk2HWF34igrL2CXmNIkzKqKw==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=18"
++      },
++      "funding": {
++        "url": "https://github.com/sponsors/sindresorhus"
++      }
++    },
+     "node_modules/tinybench": {
+       "version": "6.2.5",
+       "resolved": "https://registry.npmjs.org/tinybench/-/tinybench-6.2.5.tgz",
+@@ -9211,6 +9472,15 @@
+         "url": "https://github.com/sponsors/ljharb"
+       }
+     },
++    "node_modules/undici": {
++      "version": "6.29.2",
++      "resolved": "https://registry.npmjs.org/undici/-/undici-6.29.2.tgz",
++      "integrity": "sha512-C+UmjyhIX6k9Mtr3VtxoPU6FmxV44MSEX/y/TSJG67OkAAYdrCUyBf9V9WGGejinKm/x3vj9CYCTmF5NV0cq2w==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=18.17"
++      }
++    },
+     "node_modules/undici-types": {
+       "version": "7.24.6",
+       "resolved": "https://registry.npmjs.org/undici-types/-/undici-types-7.24.6.tgz",
+@@ -9526,7 +9796,6 @@
+       "version": "2.0.2",
+       "resolved": "https://registry.npmjs.org/which/-/which-2.0.2.tgz",
+       "integrity": "sha512-BLI3Tl1TW3Pvl70l3yq3Y64i+awpwXqsGBYWkkqMtnbXgrMD+yj7rhW0kuEDxzJaYXGjEW5ogapKNMEKNMjibA==",
+-      "dev": true,
+       "license": "ISC",
+       "dependencies": {
+         "isexe": "^2.0.0"
+@@ -9663,6 +9932,52 @@
+         "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
+       }
+     },
++    "node_modules/ws": {
++      "version": "8.23.3",
++      "resolved": "https://registry.npmjs.org/ws/-/ws-8.23.3.tgz",
++      "integrity": "sha512-ezVYJPCegmCKBHT601xMRCmEkPIfkpOPwDjbAtrqG2JTYl5BlJgC5EUDoHRCq81oSMoqA0Tr0S4pns1xtL+PSg==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=10.0.0"
++      },
++      "peerDependencies": {
++        "bufferutil": "^4.0.1",
++        "utf-8-validate": ">=5.0.2"
++      },
++      "peerDependenciesMeta": {
++        "bufferutil": {
++          "optional": true
++        },
++        "utf-8-validate": {
++          "optional": true
++        }
++      }
++    },
++    "node_modules/xdg-app-paths": {
++      "version": "5.5.1",
++      "resolved": "https://registry.npmjs.org/xdg-app-paths/-/xdg-app-paths-5.5.1.tgz",
++      "integrity": "sha512-hI3flOB4PLZIy5prbtTpirobtPE2ZtZ52szO+2mM9Efp6ErM398La+C1lIpNWDfNoQk+6Lsi6nMcCwVB7pxeMQ==",
++      "license": "MIT",
++      "dependencies": {
++        "os-paths": "^4.0.1",
++        "xdg-portable": "^7.2.0"
++      },
++      "engines": {
++        "node": ">= 6.0"
++      }
++    },
++    "node_modules/xdg-portable": {
++      "version": "7.3.0",
++      "resolved": "https://registry.npmjs.org/xdg-portable/-/xdg-portable-7.3.0.tgz",
++      "integrity": "sha512-sqMMuL1rc0FmMBOzCpd0yuy9trqF2yTTVe+E9ogwCSWQCdDEtQUwrZPT6AxqtsFGRNxycgncbP/xmOOSPw5ZUw==",
++      "license": "MIT",
++      "dependencies": {
++        "os-paths": "^4.0.1"
++      },
++      "engines": {
++        "node": ">= 6.0"
++      }
++    },
+     "node_modules/xtend": {
+       "version": "4.0.2",
+       "resolved": "https://registry.npmjs.org/xtend/-/xtend-4.0.2.tgz",
+diff --git a/package.json b/package.json
+index 13985b7..313816b 100644
+--- a/package.json
++++ b/package.json
+@@ -20,6 +20,8 @@
+   },
+   "dependencies": {
+     "@anthropic-ai/sdk": "1.21.0",
++    "@elevenlabs/elevenlabs-js": "2.80.0",
++    "@vercel/blob": "2.9.0",
+     "drizzle-orm": "0.45.4",
+     "next": "16.5.1",
+     "obscenity": "0.4.4",
+diff --git a/scripts/seed.ts b/scripts/seed.ts
+index 2e2152d..005d54f 100644
+--- a/scripts/seed.ts
++++ b/scripts/seed.ts
+@@ -1,5 +1,6 @@
+ // Sample data for local work. Run with `npm run seed`; refuses to run on Vercel.
+ // Each later story extends it so a person can walk that story's journey.
++import { readFile } from "node:fs/promises";
+ import { isOnVercel } from "@/lib/config";
+ import { lyricsToText } from "@/lib/shared/lyrics";
+ 
+@@ -15,8 +16,16 @@ async function main(): Promise<number> {
+   const { closePool } = await import("@/lib/db/client");
+   const { insertSongs } = await import("@/lib/db/songs");
+   const { log } = await import("@/lib/log");
++  const { getAudioStore } = await import("@/lib/services");
++  const { FAKE_TRACK_PATH } = await import("@/lib/services/music");
+ 
+   try {
++    // STR-4: every sample song plays the fixture MP3 (62 seconds of silence), kept in the audio
++    // store: .tmp/audio/ locally.
++    const fixture = new Uint8Array(await readFile(FAKE_TRACK_PATH));
++    const store = getAudioStore();
++    const audio = (code: string) => store.put(`${code}.mp3`, fixture);
++
+     await insertSongs([
+       {
+         code: "sample0001",
+@@ -28,7 +37,7 @@ async function main(): Promise<number> {
+           "Every setting lives in one place.",
+         ],
+         lyrics: "Verse\nShip it small and ship it right\n\nChorus\nTests first, then the code tonight",
+-        audioUrl: "/api/dev/audio/sample0001.mp3",
++        audioUrl: await audio("sample0001"),
+         makerId: SAMPLE_MAKER,
+       },
+       {
+@@ -37,11 +46,11 @@ async function main(): Promise<number> {
+         surprise: true,
+         takeaways: ["Songs last 90 days.", "Only the maker can delete a song.", "Notes are never stored."],
+         lyrics: "Verse\nNinety days and then it's gone\n\nChorus\nOnly the maker sings along",
+-        audioUrl: "/api/dev/audio/sample0002.mp3",
++        audioUrl: await audio("sample0002"),
+         makerId: SAMPLE_MAKER,
+       },
+       // STR-2 and STR-3: two songs to walk the song page and its lyrics, at /s/launchsync and
+-      // /s/surprise01. Audio stays empty until STR-4.
++      // /s/surprise01.
+       {
+         code: "launchsync",
+         genre: "country",
+@@ -74,7 +83,7 @@ async function main(): Promise<number> {
+           },
+           { label: "Outro", lines: ["February third â€” y'all, write it down."] },
+         ]),
+-        audioUrl: "",
++        audioUrl: await audio("launchsync"),
+         makerId: SAMPLE_MAKER,
+       },
+       {
+@@ -100,7 +109,7 @@ async function main(): Promise<number> {
+             lines: ["Bank runs! Two weeks to write!", "The essay's due, we fight tonight!"],
+           },
+         ]),
+-        audioUrl: "",
++        audioUrl: await audio("surprise01"),
+         makerId: SAMPLE_MAKER,
+       },
+     ]);
+diff --git a/tests/api/track.test.ts b/tests/api/track.test.ts
+new file mode 100644
+index 0000000..19ac6c2
+--- /dev/null
++++ b/tests/api/track.test.ts
+@@ -0,0 +1,200 @@
++import { readdir, readFile } from "node:fs/promises";
++import { join } from "node:path";
++import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
++import { closePool, getPool } from "@/lib/db/client";
++import { lyricsFromText } from "@/lib/shared/lyrics";
++import type { MusicRequest } from "@/lib/services/music";
++import { getSong } from "@/lib/songs/get-song";
++
++// STR-4: recording the track and storing it (REQ-6, REQ-13), through POST /api/songs against the
++// test database, the fake music service and the local audio store (.tmp/audio/). The services are
++// wrapped so the test sees each request and upload; the wrappers call the real fakes.
++
++const spy = vi.hoisted(() => ({
++  requests: [] as unknown[],
++  puts: [] as { name: string; audio: Uint8Array }[],
++  failUpload: false,
++}));
++
++vi.mock("@/lib/services", async (importOriginal) => {
++  const real = await importOriginal<typeof import("@/lib/services")>();
++  return {
++    ...real,
++    getMusic: () => {
++      const music = real.getMusic();
++      return {
++        compose: async (request: MusicRequest) => {
++          spy.requests.push(structuredClone(request));
++          return music.compose(request);
++        },
++      };
++    },
++    getAudioStore: () => {
++      const store = real.getAudioStore();
++      return {
++        ...store,
++        put: async (name: string, audio: Uint8Array) => {
++          spy.puts.push({ name, audio });
++          if (spy.failUpload) throw new Error("upload refused");
++          return store.put(name, audio);
++        },
++      };
++    },
++  };
++});
++
++const SITE = "http://localhost:3000";
++const AUDIO_DIR = join(process.cwd(), ".tmp", "audio");
++const FIXTURE = join(process.cwd(), "tests", "fixtures", "song.mp3");
++
++const SENTENCES = [
++  "Q1 launch sync, Dec 14.",
++  "The beta launch moves to Feb 3 so QA can finish the payments fixes.",
++  "Priya owns the onboarding checklist and the first draft is due Friday.",
++  "Support gets a shared inbox before launch day.",
++  "Dark mode is cut from this release.",
++  "Next sync is Tuesday at 10 AM.",
++];
++const NOTES = SENTENCES.join(" ");
++
++function post(body: unknown): Promise<Response> {
++  return import("@/app/api/songs/route").then(({ POST }) =>
++    POST(
++      new Request(`${SITE}/api/songs`, {
++        method: "POST",
++        headers: { "content-type": "application/json", host: "localhost:3000", origin: SITE },
++        body: JSON.stringify(body),
++      }),
++    ),
++  );
++}
++
++function getAudio(name: string, headers: Record<string, string> = {}): Promise<Response> {
++  return import("@/app/api/dev/audio/[name]/route").then(({ GET }) =>
++    GET(new Request(`${SITE}/api/dev/audio/${name}`, { headers }), { params: Promise.resolve({ name }) }),
++  );
++}
++
++async function rowCount(): Promise<number> {
++  const { rows } = await getPool().query("select count(*)::int as n from songs");
++  return rows[0].n;
++}
++
++async function storedRow(code: string): Promise<{ lyrics: string; audio_url: string }> {
++  const { rows } = await getPool().query("select lyrics, audio_url from songs where code = $1", [code]);
++  return rows[0];
++}
++
++async function audioFiles(): Promise<string[]> {
++  return readdir(AUDIO_DIR).catch(() => []);
++}
++
++function quietLogs() {
++  const out = vi.spyOn(console, "log").mockImplementation(() => {});
++  const err = vi.spyOn(console, "error").mockImplementation(() => {});
++  return () => [...out.mock.calls, ...err.mock.calls].map((c) => c.map(String).join(" ")).join("\n");
++}
++
++describe("the track (STR-4)", () => {
++  afterEach(() => {
++    vi.restoreAllMocks();
++    spy.requests.length = 0;
++    spy.puts.length = 0;
++    spy.failUpload = false;
++  });
++  afterAll(() => closePool());
++
++  it("a Pop song: the track is stored and the song page gets its audio address", async () => {
++    quietLogs();
++    const res = await post({ notes: NOTES, genre: "pop" });
++    expect(res.status).toBe(201);
++    const { code } = await res.json();
++
++    const row = await storedRow(code);
++    expect(row.audio_url).toMatch(/^\/api\/dev\/audio\/[A-Za-z0-9-]+\.mp3$/);
++    const song = await getSong(code, null);
++    expect(song.audioUrl).toBe(row.audio_url);
++
++    // The stored file is the fixture MP3, served by the local audio route.
++    const name = row.audio_url.split("/").pop()!;
++    const served = await getAudio(name);
++    expect(served.status).toBe(200);
++    expect(served.headers.get("content-type")).toBe("audio/mpeg");
++    expect(Buffer.from(await served.arrayBuffer()).equals(await readFile(FIXTURE))).toBe(true);
++  });
++
++  it("the request to the music service carries the stored lyric lines and the genre; parts add up to 60 s", async () => {
++    quietLogs();
++    const res = await post({ notes: NOTES, genre: "pop" });
++    expect(res.status).toBe(201);
++    const { code } = await res.json();
++
++    expect(spy.requests).toHaveLength(1);
++    const request = spy.requests[0] as MusicRequest;
++    expect(request.genre).toBe("pop");
++    const stored = lyricsFromText((await storedRow(code)).lyrics);
++    expect(request.sections.map((s) => ({ label: s.label, lines: s.lines }))).toEqual(stored);
++    expect(request.sections.reduce((sum, s) => sum + s.durationMs, 0)).toBe(60_000);
++  });
++
++  it("the music service fails: an error code, no song row and no stored audio file", async () => {
++    const logs = quietLogs();
++    const before = await rowCount();
++    const filesBefore = await audioFiles();
++    const res = await post({ notes: `[fake-music:fail] ${NOTES}`, genre: "rock" });
++    expect(res.status).toBe(500);
++    expect(await res.json()).toEqual({ error: { code: "music_failed" } });
++    expect(await rowCount()).toBe(before);
++    expect(spy.puts).toHaveLength(0);
++    expect(await audioFiles()).toEqual(filesBefore);
++    expect(logs()).toContain("music_failed");
++  });
++
++  it("the upload fails after the track is made: an error code and no song row", async () => {
++    quietLogs();
++    spy.failUpload = true;
++    const before = await rowCount();
++    const res = await post({ notes: NOTES, genre: "metal" });
++    expect(res.status).toBe(500);
++    const text = await res.text();
++    expect(JSON.parse(text)).toEqual({ error: { code: "audio_upload_failed" } });
++    expect(text).not.toContain("upload refused");
++    expect(spy.requests).toHaveLength(1);
++    expect(spy.puts).toHaveLength(1);
++    expect(await rowCount()).toBe(before);
++  });
++
++  it("the upload gets only a file name and the MP3: the notes never reach the audio store", async () => {
++    const logs = quietLogs();
++    const res = await post({ notes: NOTES, genre: "christmas" });
++    expect(res.status).toBe(201);
++    expect(spy.puts).toHaveLength(1);
++    const { name, audio } = spy.puts[0];
++    expect(name).toMatch(/^[A-Za-z0-9-]+\.mp3$/);
++    expect(Buffer.from(audio).equals(await readFile(FIXTURE))).toBe(true);
++    const asText = `${name}\n${Buffer.from(audio).toString("latin1")}`;
++    for (const sentence of SENTENCES) expect(asText).not.toContain(sentence);
++    expect(logs()).not.toContain(SENTENCES[1]);
++  });
++
++  it("local audio route: byte ranges for seeking, 404 for a missing or unsafe name", async () => {
++    quietLogs();
++    const res = await post({ notes: NOTES, genre: "country" });
++    const { code } = await res.json();
++    const name = (await storedRow(code)).audio_url.split("/").pop()!;
++    const fixture = await readFile(FIXTURE);
++
++    const part = await getAudio(name, { range: "bytes=100-199" });
++    expect(part.status).toBe(206);
++    expect(part.headers.get("content-range")).toBe(`bytes 100-199/${fixture.length}`);
++    expect(Buffer.from(await part.arrayBuffer()).equals(fixture.subarray(100, 200))).toBe(true);
++
++    const open = await getAudio(name, { range: "bytes=1000-" });
++    expect(open.status).toBe(206);
++    expect((await open.arrayBuffer()).byteLength).toBe(fixture.length - 1000);
++
++    expect((await getAudio("nosuchfile.mp3")).status).toBe(404);
++    expect((await getAudio("..%2F..%2Fpackage.json")).status).toBe(404);
++    expect((await getAudio("package.json")).status).toBe(404);
++  });
++});
+diff --git a/tests/e2e/song-player.spec.ts b/tests/e2e/song-player.spec.ts
+new file mode 100644
+index 0000000..a821687
+--- /dev/null
++++ b/tests/e2e/song-player.spec.ts
+@@ -0,0 +1,171 @@
++import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
++
++// STR-4: the audio player on the song page (REQ-8 AC4, REQ-11 AC5, REQ-12 AC2), as in
++// docs/mockup.html#teammate-song and #teammate-audio-failed. Runs at 1280 and 390. The fake music
++// service returns tests/fixtures/song.mp3 (62 seconds).
++
++const NOTES = [
++  "Q1 launch sync, Dec 14.",
++  "The beta launch moves to Feb 3 so QA can finish the payments fixes.",
++  "Priya owns the onboarding checklist and the first draft is due Friday.",
++  "Support gets a shared inbox before launch day.",
++  "Dark mode is cut from this release.",
++  "Next sync is Tuesday at 10 AM.",
++].join("\n");
++
++const SONG_URL = /\/s\/[A-Za-z0-9]{10}$/;
++const CLOCK = /^\d+:\d{2}$/;
++const AUDIO_ROUTE = "**/api/dev/audio/**";
++
++async function makeByApi(request: APIRequestContext, baseURL: string, genre = "pop"): Promise<string> {
++  const res = await request.post("/api/songs", { headers: { origin: baseURL }, data: { notes: NOTES, genre } });
++  expect(res.status()).toBe(201);
++  return (await res.json()).code;
++}
++
++const player = (page: Page) => page.locator(".card.player");
++const seek = (page: Page) => page.getByRole("slider", { name: "Seek" });
++const currentTime = (page: Page) => page.locator("audio").evaluate((a) => (a as HTMLAudioElement).currentTime);
++const paused = (page: Page) => page.locator("audio").evaluate((a) => (a as HTMLAudioElement).paused);
++
++async function times(page: Page): Promise<string[]> {
++  return player(page).locator(".times span").allInnerTexts();
++}
++
++test("making a Pop song: the page plays the fixture MP3, shows m:ss / m:ss, and seeking moves playback", async ({
++  page,
++}) => {
++  await page.goto("/");
++  await page.getByRole("textbox", { name: "Your notes" }).fill(NOTES);
++  await page.locator("label.genre", { hasText: "Pop" }).click();
++  await page.getByRole("button", { name: "Make my song" }).click();
++  await expect(page).toHaveURL(SONG_URL);
++
++  await expect(player(page)).toBeVisible();
++  await expect(seek(page)).toBeVisible();
++  await expect.poll(() => times(page)).toEqual(["0:00", "1:02"]);
++  await expect(player(page)).toContainText("Pop");
++
++  await player(page).getByRole("button", { name: "Play" }).click();
++  await expect(player(page).getByRole("button", { name: "Pause" })).toBeVisible();
++  await expect.poll(() => currentTime(page), { timeout: 10_000 }).toBeGreaterThan(0.5);
++  const [elapsed, total] = await times(page);
++  expect(elapsed).toMatch(CLOCK);
++  expect(total).toBe("1:02");
++
++  // Clicking the middle of the seek bar moves playback to about half way.
++  const box = (await seek(page).boundingBox())!;
++  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
++  await expect.poll(() => currentTime(page)).toBeGreaterThan(25);
++  expect(await currentTime(page)).toBeLessThan(40);
++  await expect.poll(async () => (await times(page))[0]).toMatch(/^0:(2[5-9]|3\d)$/);
++
++  await player(page).getByRole("button", { name: "Pause" }).click();
++  await expect(player(page).getByRole("button", { name: "Play" })).toBeVisible();
++  expect(await paused(page)).toBe(true);
++});
++
++test("audio address returns 404: 'The song didn't load.' with Try again; takeaways and lyrics still show", async ({
++  page,
++  request,
++  baseURL,
++}) => {
++  const code = await makeByApi(request, baseURL!);
++  await page.route(AUDIO_ROUTE, (route) => route.fulfill({ status: 404, body: "" }));
++  await page.goto(`/s/${code}`);
++
++  const alert = player(page).getByRole("alert");
++  await expect(alert).toContainText("The song didn't load.");
++  await expect(alert.getByRole("button", { name: "Try again" })).toBeVisible();
++  await expect(seek(page)).toHaveCount(0);
++  await expect(page.locator(".list-item-body").first()).toBeVisible();
++  await expect(page.locator(".card.lyrics")).toBeVisible();
++  await expect(page.locator(".lyric-part").first()).toBeVisible();
++});
++
++test("Try again after the audio becomes reachable: the player loads and plays", async ({
++  page,
++  request,
++  baseURL,
++}) => {
++  const code = await makeByApi(request, baseURL!, "rock");
++  await page.route(AUDIO_ROUTE, (route) => route.fulfill({ status: 404, body: "" }));
++  await page.goto(`/s/${code}`);
++  await expect(player(page).getByRole("alert")).toContainText("The song didn't load.");
++
++  await page.unroute(AUDIO_ROUTE);
++  await player(page).getByRole("button", { name: "Try again" }).click();
++
++  await expect(seek(page)).toBeVisible();
++  await expect(player(page).getByRole("alert")).toHaveCount(0);
++  await expect.poll(() => times(page)).toEqual(["0:00", "1:02"]);
++  await player(page).getByRole("button", { name: "Play" }).click();
++  await expect.poll(() => currentTime(page), { timeout: 10_000 }).toBeGreaterThan(0.5);
++});
++
++test("keyboard only: play/pause and seek; touch works too; targets are at least 44 px", async ({
++  page,
++  request,
++  baseURL,
++}, testInfo) => {
++  const code = await makeByApi(request, baseURL!, "country");
++  await page.goto(`/s/${code}`);
++  await expect.poll(() => times(page)).toEqual(["0:00", "1:02"]);
++
++  // Tab reaches the play button, then the seek bar.
++  const focused = () => page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? "");
++  let reached = false;
++  for (let i = 0; i < 30 && !reached; i++) {
++    await page.keyboard.press("Tab");
++    reached = (await focused()) === "Play";
++  }
++  expect(reached).toBe(true);
++
++  await page.keyboard.press("Space");
++  await expect(player(page).getByRole("button", { name: "Pause" })).toBeFocused();
++  await expect.poll(() => currentTime(page), { timeout: 10_000 }).toBeGreaterThan(0.2);
++  await page.keyboard.press("Enter");
++  await expect(player(page).getByRole("button", { name: "Play" })).toBeFocused();
++  expect(await paused(page)).toBe(true);
++
++  await page.keyboard.press("Tab");
++  expect(await focused()).toBe("Seek");
++  await page.keyboard.press("Home");
++  await expect(seek(page)).toHaveAttribute("aria-valuenow", "0");
++  await page.keyboard.press("ArrowRight");
++  await expect(seek(page)).toHaveAttribute("aria-valuenow", "5");
++  await page.keyboard.press("ArrowRight");
++  await expect(seek(page)).toHaveAttribute("aria-valuenow", "10");
++  expect(await currentTime(page)).toBeCloseTo(10, 0);
++  await expect(seek(page)).toHaveAttribute("aria-valuetext", "0:10 of 1:02");
++  await page.keyboard.press("ArrowLeft");
++  await expect(seek(page)).toHaveAttribute("aria-valuenow", "5");
++  await page.keyboard.press("End");
++  await expect.poll(() => currentTime(page)).toBeGreaterThan(60);
++
++  // Touch (the 390 project has a touch screen) or pointer.
++  const touch = !!testInfo.project.use.hasTouch;
++  const playButton = player(page).getByRole("button", { name: "Play" });
++  await page.keyboard.press("Home");
++  if (touch) await playButton.tap();
++  else await playButton.click();
++  await expect(player(page).getByRole("button", { name: "Pause" })).toBeVisible();
++  const box = (await seek(page).boundingBox())!;
++  if (touch) await page.touchscreen.tap(box.x + box.width * 0.75, box.y + box.height / 2);
++  else await page.mouse.click(box.x + box.width * 0.75, box.y + box.height / 2);
++  await expect.poll(() => currentTime(page)).toBeGreaterThan(40);
++
++  // 44 px targets.
++  const pauseBox = (await player(page).getByRole("button", { name: "Pause" }).boundingBox())!;
++  expect(pauseBox.width).toBeGreaterThanOrEqual(44);
++  expect(pauseBox.height).toBeGreaterThanOrEqual(44);
++  expect(box.height).toBeGreaterThanOrEqual(44);
++
++  // Nothing cut off at this width.
++  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
++  expect(overflow).toBeLessThanOrEqual(0);
++  const vw = page.viewportSize()!.width;
++  const card = (await player(page).boundingBox())!;
++  expect(card.x).toBeGreaterThanOrEqual(0);
++  expect(card.x + card.width).toBeLessThanOrEqual(vw);
++});
+diff --git a/tests/fixtures/song.mp3 b/tests/fixtures/song.mp3
+new file mode 100644
+index 0000000..c679bfe
+--- /dev/null
++++ b/tests/fixtures/song.mp3
+@@ -0,0 +1 @@
++ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                ÿóÀ                                
+\ No newline at end of file
+diff --git a/tests/unit/track.test.ts b/tests/unit/track.test.ts
+new file mode 100644
+index 0000000..583b1a8
+--- /dev/null
++++ b/tests/unit/track.test.ts
+@@ -0,0 +1,130 @@
++import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
++import { afterEach, describe, expect, it } from "vitest";
++import { formatClock } from "@/lib/shared/format-time";
++import { AUDIO_TTL_DAYS, blobAudioStore, isAudioName, localAudioStore } from "@/lib/services/audio-store";
++import { MUSIC_MODEL, fakeMusic } from "@/lib/services/music";
++import { TRACK_MS, musicRequest } from "@/lib/songs/make-song";
++
++// STR-4: the request to the music service, the audio store and the player's m:ss time
++// (REQ-6, REQ-8 AC4, REQ-13 AC3).
++
++const FIXTURE = join(process.cwd(), "tests", "fixtures", "song.mp3");
++
++describe("musicRequest", () => {
++  it("asks for music_v2_5", () => {
++    expect(MUSIC_MODEL).toBe("music_v2_5");
++  });
++
++  it("carries every lyric line and the genre, with part lengths adding up to 60 seconds", () => {
++    const parts = [
++      { label: "Verse", lines: ["one", "two", "three", "four", "five"] },
++      { label: "Chorus", lines: ["six", "seven", "eight"] },
++      { label: "Outro", lines: ["nine"] },
++    ];
++    const request = musicRequest(parts, "pop");
++    expect(TRACK_MS).toBe(60_000);
++    expect(request.genre).toBe("pop");
++    expect(request.sections.map((s) => s.label)).toEqual(["Verse", "Chorus", "Outro"]);
++    expect(request.sections.map((s) => s.lines)).toEqual(parts.map((p) => p.lines));
++    expect(request.sections.reduce((sum, s) => sum + s.durationMs, 0)).toBe(60_000);
++    for (const s of request.sections) expect(Number.isInteger(s.durationMs)).toBe(true);
++    // Longer parts get more time.
++    expect(request.sections[0].durationMs).toBeGreaterThan(request.sections[2].durationMs);
++  });
++
++  it("16 one-line parts: still 60 seconds, every part at least the service's 3-second minimum", () => {
++    const parts = Array.from({ length: 16 }, (_, i) => ({ label: `Part ${i + 1}`, lines: [`line ${i + 1}`] }));
++    const request = musicRequest(parts, "metal");
++    expect(request.sections.reduce((sum, s) => sum + s.durationMs, 0)).toBe(60_000);
++    for (const s of request.sections) expect(s.durationMs).toBeGreaterThanOrEqual(3_000);
++  });
++
++  it("lengths that do not divide evenly still add up to exactly 60 seconds", () => {
++    const parts = [
++      { label: "Verse", lines: ["a", "b", "c", "d", "e", "f", "g"] },
++      { label: "Chorus", lines: ["h", "i", "j", "k", "l", "m"] },
++    ];
++    const request = musicRequest(parts, "country");
++    expect(request.sections.reduce((sum, s) => sum + s.durationMs, 0)).toBe(60_000);
++  });
++});
++
++describe("fake music service", () => {
++  it("returns the fixture MP3", async () => {
++    const audio = await fakeMusic.compose(musicRequest([{ label: "Verse", lines: ["la la la"] }], "rock"));
++    expect(Buffer.from(audio).equals(await readFile(FIXTURE))).toBe(true);
++  });
++
++  it("fails when a line holds [fake-music:fail]", async () => {
++    const request = musicRequest([{ label: "Verse", lines: ["[fake-music:fail] la la"] }], "rock");
++    await expect(fakeMusic.compose(request)).rejects.toThrow();
++  });
++});
++
++describe("audio store", () => {
++  const dirs: string[] = [];
++  afterEach(async () => {
++    for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
++  });
++
++  it("Blob upload: public MP3 with ttlDays 91, returning the file's address", async () => {
++    const calls: { pathname: string; body: unknown; options: Record<string, unknown> }[] = [];
++    const store = blobAudioStore("store_123", async (pathname, body, options) => {
++      calls.push({ pathname, body, options: options as unknown as Record<string, unknown> });
++      return { url: `https://blob.example/${pathname}` } as Awaited<ReturnType<typeof import("@vercel/blob").put>>;
++    });
++    const audio = new Uint8Array([0xff, 0xf3, 0x18, 0xc0]);
++    const url = await store.put("abc123.mp3", audio);
++
++    expect(AUDIO_TTL_DAYS).toBe(91);
++    expect(calls).toHaveLength(1);
++    expect(calls[0].options).toMatchObject({
++      access: "public",
++      contentType: "audio/mpeg",
++      ttlDays: 91,
++      storeId: "store_123",
++    });
++    expect(calls[0].pathname).toContain("abc123.mp3");
++    expect(Buffer.from(calls[0].body as Uint8Array).equals(Buffer.from(audio))).toBe(true);
++    expect(url).toBe(`https://blob.example/${calls[0].pathname}`);
++  });
++
++  it("local store: writes the file in its folder and serves it from /api/dev/audio/", async () => {
++    const dir = await mkdtemp(join(tmpdir(), "audio-"));
++    dirs.push(dir);
++    const store = localAudioStore(dir);
++    const audio = new Uint8Array(await readFile(FIXTURE));
++    const url = await store.put("abc123.mp3", audio);
++    expect(url).toBe("/api/dev/audio/abc123.mp3");
++    expect(await readdir(dir)).toEqual(["abc123.mp3"]);
++    expect(Buffer.from((await store.read("abc123.mp3"))!).equals(Buffer.from(audio))).toBe(true);
++    expect(await store.read("missing.mp3")).toBeNull();
++  });
++
++  it("only plain .mp3 names are audio names", () => {
++    expect(isAudioName("abc123.mp3")).toBe(true);
++    expect(isAudioName("sample0001.mp3")).toBe(true);
++    for (const bad of ["../secret.mp3", "a/b.mp3", "abc.wav", ".mp3", "abc.mp3/", "a b.mp3", `${"a".repeat(80)}.mp3`]) {
++      expect(isAudioName(bad)).toBe(false);
++    }
++  });
++});
++
++describe("formatClock (m:ss)", () => {
++  for (const [seconds, text] of [
++    [0, "0:00"],
++    [5, "0:05"],
++    [24.9, "0:24"],
++    [62, "1:02"],
++    [600, "10:00"],
++    [Number.NaN, "0:00"],
++    [Number.POSITIVE_INFINITY, "0:00"],
++    [-3, "0:00"],
++  ] as const) {
++    it(`${seconds} s is ${text}`, () => {
++      expect(formatClock(seconds)).toBe(text);
++    });
++  }
++});
