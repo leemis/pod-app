@@ -1,5 +1,5 @@
 # BUG-31: Seed unit test times out on a slow machine
-Severity: low
+Severity: medium
 Category: test
 Requirements: none (baseline)
 Visible: no
@@ -15,3 +15,4 @@ The seed's content.
 | Run the seed test on a slow machine | edge | It passes within its timeout |
 ## Notes
 Either speed up the seed (one connection, batched inserts) or raise that test's timeout. Locked test file: a timeout change goes through Test-change.
+- 2026-12-16: batch QA reproduced it on a fresh clone (defect D3): the seed test timed out at 60 s, so checks/test stopped before the end-to-end tests. Raised to medium. Workaround: run npx playwright test separately.
