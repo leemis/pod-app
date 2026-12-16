@@ -1,6 +1,7 @@
 // Sample data for local work. Run with `npm run seed`; refuses to run on Vercel.
 // Each later story extends it so a person can walk that story's journey.
 import { isOnVercel } from "@/lib/config";
+import { lyricsToText } from "@/lib/shared/lyrics";
 
 const SAMPLE_MAKER = "0".repeat(32); // a visitor id no real browser holds
 
@@ -39,8 +40,8 @@ async function main(): Promise<number> {
         audioUrl: "/api/dev/audio/sample0002.mp3",
         makerId: SAMPLE_MAKER,
       },
-      // STR-2: two songs to walk the song page, at /s/launchsync and /s/surprise01.
-      // Lyrics and audio stay empty until STR-3 and STR-4.
+      // STR-2 and STR-3: two songs to walk the song page and its lyrics, at /s/launchsync and
+      // /s/surprise01. Audio stays empty until STR-4.
       {
         code: "launchsync",
         genre: "country",
@@ -52,7 +53,27 @@ async function main(): Promise<number> {
           "Dark mode is cut from this release.",
           "Next sync is Tuesday at 10:00 AM.",
         ],
-        lyrics: "",
+        lyrics: lyricsToText([
+          {
+            label: "Verse",
+            lines: [
+              "Forty minutes in the meeting room, the coffee running cold,",
+              "We pushed the beta back a bit so the payments fix can hold.",
+              "February third, that's the day we let it ride,",
+              "Priya's got the checklist, draft by Friday, side by side.",
+            ],
+          },
+          {
+            label: "Chorus",
+            lines: [
+              "So cut that dark mode, darlin', it'll keep another year,",
+              "Support gets a shared inbox before the launch day's here.",
+              "Tuesday, ten AM, we'll gather 'round again,",
+              "Same old meeting, same old friends.",
+            ],
+          },
+          { label: "Outro", lines: ["February third — y'all, write it down."] },
+        ]),
         audioUrl: "",
         makerId: SAMPLE_MAKER,
       },
@@ -65,7 +86,20 @@ async function main(): Promise<number> {
           "Margin buying made losses spread fast.",
           "The essay on bank runs is due in two weeks.",
         ],
-        lyrics: "",
+        lyrics: lyricsToText([
+          {
+            label: "Verse",
+            lines: [
+              "Nineteen twenty-nine, the market's on fire,",
+              "Three causes of the crash, the lecture lit the pyre.",
+              "Buying on the margin, the losses spread so fast,",
+            ],
+          },
+          {
+            label: "Chorus",
+            lines: ["Bank runs! Two weeks to write!", "The essay's due, we fight tonight!"],
+          },
+        ]),
         audioUrl: "",
         makerId: SAMPLE_MAKER,
       },

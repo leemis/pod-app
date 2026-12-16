@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { SongMadeAt } from "@/components/song-made-at";
+import { SongLyrics } from "@/components/song-lyrics";
 import { SongMakeYourOwn } from "@/components/song-make-your-own";
 import { SongTakeaways } from "@/components/song-takeaways";
 import { SongError } from "@/lib/shared/errors";
@@ -11,7 +12,7 @@ import { getSong, type SongView } from "@/lib/songs/get-song";
 import { VISITOR_COOKIE, readVisitorId } from "@/lib/songs/visitor";
 
 // The song page (docs/mockup.html#teammate-song). Built on each request, never cached, and
-// kept out of search engines (REQ-8 AC2, REQ-14 AC5). Lyrics and the player follow in STR-3 and STR-4.
+// kept out of search engines (REQ-8 AC2, REQ-14 AC5). The player follows in STR-4.
 export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
@@ -45,6 +46,7 @@ async function Song({ params }: Props) {
       </div>
       <div className="song-grid">
         <SongTakeaways takeaways={song.takeaways} />
+        {song.lyrics && <SongLyrics parts={song.lyrics} />}
       </div>
     </>
   );
