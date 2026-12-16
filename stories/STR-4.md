@@ -24,3 +24,4 @@ Download (PRD out of scope). The staged progress screen (STR-5). Measuring the r
 - Sung words matching the lyrics (REQ-5 AC4) and the 50–70 s length (REQ-6 AC1) are checked by QA listening to a real track.
 - Seek bar uses `components/progress-bar.tsx`, the only file allowed a `style` prop (`--value`).
 - Extend `npm run seed` so sample songs have the fixture audio.
+- Founder, 2026-12-16: build and test against the fake music service (`OUTSIDE_SERVICES=fake`); the API keys are not available yet. Write the real Eleven Music call as the spec describes, but do not call it. The timing measurement against the 2-minute target (REQ-7 AC5) is deferred to just before release and is not part of this story's done.
