@@ -86,7 +86,7 @@ test("fewer than 3 takeaways keeps the maker on the make page with the message, 
   await tile(page, "Rock").click();
   await makeButton(page).click();
 
-  await expect(page.getByRole("alert")).toHaveText(NO_TAKEAWAYS_MESSAGE);
+  await expect(page.locator('[role="alert"]:not(#__next-route-announcer__)')).toHaveText(NO_TAKEAWAYS_MESSAGE);
   await expect(page).toHaveURL(/\/$/);
   await expect(notes(page)).toHaveValue(NO_TAKEAWAYS_NOTES);
   await expect(page.getByRole("radio", { name: "Rock", exact: true })).toBeChecked();
