@@ -1,6 +1,6 @@
 # BUG-11: Lost database connection prints raw exception dumps
 Severity: medium
-Category: deploy
+Category: prd
 Requirements: none (baseline)
 Visible: no
 Product: no

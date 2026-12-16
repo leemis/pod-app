@@ -1,6 +1,7 @@
 # BUG-22: Lyric line and label limits can fail a song with no retry
 Severity: low
 Category: core-flow
+Workaround: make the song again.
 Requirements: REQ-5, REQ-11
 Visible: no
 Product: no

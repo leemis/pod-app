@@ -1,6 +1,6 @@
 # BUG-17: proxy.ts is outside the spec's folder tree
 Severity: low
-Category: core-flow
+Category: prd
 Requirements: REQ-8
 Visible: no
 Product: no

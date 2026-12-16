@@ -1,6 +1,6 @@
 # BUG-15: Make form swallows a failed request without a log
 Severity: low
-Category: core-flow
+Category: prd
 Requirements: REQ-11
 Visible: no
 Product: no
