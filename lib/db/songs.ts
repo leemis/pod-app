@@ -25,7 +25,10 @@ export async function insertSong(row: NewSong): Promise<boolean> {
   return inserted.length === 1;
 }
 
-export type LiveSong = Pick<typeof songs.$inferSelect, "code" | "genre" | "surprise" | "takeaways" | "makerId" | "createdAt">;
+export type LiveSong = Pick<
+  typeof songs.$inferSelect,
+  "code" | "genre" | "surprise" | "takeaways" | "lyrics" | "makerId" | "createdAt"
+>;
 
 /** The song with this link code, if it is younger than 90 days. */
 export async function findLiveSong(code: string): Promise<LiveSong | undefined> {
@@ -35,6 +38,7 @@ export async function findLiveSong(code: string): Promise<LiveSong | undefined> 
       genre: songs.genre,
       surprise: songs.surprise,
       takeaways: songs.takeaways,
+      lyrics: songs.lyrics,
       makerId: songs.makerId,
       createdAt: songs.createdAt,
     })

@@ -5,12 +5,14 @@ import { log } from "@/lib/log";
 import { SongError } from "@/lib/shared/errors";
 import { NAMED_GENRES, isGenreId, type GenreId, type NamedGenreId } from "@/lib/shared/genres";
 import { checkNotes } from "@/lib/shared/notes";
+import { lyricsToText } from "@/lib/shared/lyrics";
 import { newLinkCode } from "./link-code";
+import { writeLyrics } from "./lyrics";
 import { findTakeaways } from "./takeaways";
 
 // Making a song (docs/spec.md, "The path of one request"). The notes live only in this
 // request's memory: they go to the text model and nowhere else (REQ-13 AC1).
-// Lyrics (STR-3) and the track (STR-4) fill their columns later; until then they stay empty.
+// The lyrics are written from the takeaways (REQ-5). The track (STR-4) fills its column later.
 
 const CODE_ATTEMPTS = 5;
 
@@ -30,6 +32,7 @@ export async function makeSong({ notes, genre, visitorId }: MakeInput): Promise<
 
   const sung = pickGenre(genre);
   const takeaways = await findTakeaways(notes);
+  const lyrics = lyricsToText(await writeLyrics(takeaways, sung.genre));
 
   for (let attempt = 0; attempt < CODE_ATTEMPTS; attempt++) {
     const code = newLinkCode();
@@ -38,7 +41,7 @@ export async function makeSong({ notes, genre, visitorId }: MakeInput): Promise<
       genre: sung.genre,
       surprise: sung.surprise,
       takeaways,
-      lyrics: "",
+      lyrics,
       audioUrl: "",
       makerId: visitorId,
     });

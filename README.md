@@ -23,7 +23,7 @@ npm run seed                    # sample songs; refuses to run when VERCEL or VE
 npm run dev                     # http://localhost:3000
 ```
 
-The seed adds two song pages to walk: `/s/launchsync` (Country) and `/s/surprise01` (Surprise Me: Metal). With `OUTSIDE_SERVICES=fake`, a new song's takeaways are the first sentences of your notes; notes containing `[fake-takeaways:2]` show the "no clear takeaways" message.
+The seed adds two song pages to walk: `/s/launchsync` (Country) and `/s/surprise01` (Surprise Me: Metal). With `OUTSIDE_SERVICES=fake`, a new song's takeaways are the first sentences of your notes; notes containing `[fake-takeaways:2]` show the "no clear takeaways" message. Both seed songs have lyrics; a database seeded before lyrics existed keeps its empty ones, so start from a fresh database to see them. A new song's fake lyrics sing your takeaways in a Verse and a Chorus; notes that start with `[fake-lyrics:swear-always]` show the failure message, and `[fake-lyrics:16]` gives exactly 16 lines.
 
 | Setting | Needed |
 | --- | --- |

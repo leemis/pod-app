@@ -16,6 +16,9 @@ export const ERROR_CODES = [
   "no_takeaways",
   "takeaways_invalid",
   "text_model_failed",
+  // The lyrics (REQ-5): the reply broke the rules, or both attempts failed the clean check
+  "lyrics_invalid",
+  "lyrics_unclean",
   // Song links (REQ-11 AC4)
   "not_found",
 ] as const;
