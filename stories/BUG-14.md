@@ -1,6 +1,6 @@
 # BUG-14: Notes error codes form a second list beside ERROR_CODES
 Severity: low
-Category: core-flow
+Category: prd
 Requirements: REQ-1, REQ-11
 Visible: no
 Product: no

@@ -1,6 +1,6 @@
 # BUG-25: An uploaded MP3 is orphaned if the song insert fails
 Severity: low
-Category: data
+Category: prd
 Requirements: REQ-13
 Visible: no
 Product: no

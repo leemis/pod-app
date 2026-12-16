@@ -1,6 +1,6 @@
 # BUG-18: Dependencies added outside Files without a stated reason
 Severity: low
-Category: deploy
+Category: prd
 Requirements: none
 Visible: no
 Product: no

@@ -1,6 +1,7 @@
 # BUG-6: Delete removes the audio before the record
 Severity: low
 Category: core-flow
+Workaround: press Delete again.
 Requirements: REQ-14
 Visible: no
 Product: no

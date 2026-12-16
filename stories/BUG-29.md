@@ -1,6 +1,6 @@
 # BUG-29: MP3 orphaned when the maker leaves during the upload
 Severity: low
-Category: data
+Category: prd
 Requirements: REQ-13
 Visible: no
 Product: no

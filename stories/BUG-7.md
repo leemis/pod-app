@@ -1,6 +1,6 @@
 # BUG-7: Migrations are flat files, not one folder each
 Severity: medium
-Category: deploy
+Category: prd
 Requirements: none (baseline)
 Visible: no
 Product: no

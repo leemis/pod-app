@@ -1,6 +1,6 @@
 # BUG-27: Missing space before genre= in the song page
 Severity: low
-Category: core-flow
+Category: prd
 Requirements: REQ-8
 Visible: no
 Product: no

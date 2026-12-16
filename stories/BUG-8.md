@@ -1,6 +1,6 @@
 # BUG-8: Dependabot branches get Vercel previews
 Severity: medium
-Category: deploy
+Category: prd
 Requirements: none (baseline)
 Visible: no
 Product: no

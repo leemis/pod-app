@@ -1,6 +1,7 @@
 # BUG-24: ElevenLabs retries can outlast the request time limit
 Severity: medium
 Category: core-flow
+Workaround: wait for the failure message and make the song again.
 Requirements: REQ-6, REQ-7
 Visible: no
 Product: no
