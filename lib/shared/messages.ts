@@ -11,6 +11,11 @@ export const MESSAGES = {
   notesTooLong: (count: number) =>
     `That's ${formatNumber(count)} characters. The limit is 100,000 — trim it, or split it into two songs.`,
   genreMissing: "Pick a genre for your song.",
+  // REQ-4 AC5
+  noTakeaways: "We couldn't find clear takeaways in this text. Try notes with a few decisions or action items.",
+  // REQ-11 AC4, split into the page's heading and its line, as in the mockup
+  notFoundTitle: "We can't find this song",
+  notFoundBody: "The link may be mistyped, or the song is no longer available.",
 } as const;
 
 export function notesMessage(problem: NotesProblem): string {

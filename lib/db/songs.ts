@@ -1,5 +1,5 @@
 import "server-only";
-import { count, gt, sql } from "drizzle-orm";
+import { and, count, eq, gt, sql } from "drizzle-orm";
 import { getDb } from "./client";
 import { songs } from "./schema";
 
@@ -13,6 +13,35 @@ const live = gt(songs.createdAt, sql`now() - interval '90 days'`);
 export async function countLiveSongs(): Promise<number> {
   const [row] = await getDb().select({ n: count() }).from(songs).where(live);
   return row?.n ?? 0;
+}
+
+/** Inserts one song. False when its link code is already taken, so the caller can pick another. */
+export async function insertSong(row: NewSong): Promise<boolean> {
+  const inserted = await getDb()
+    .insert(songs)
+    .values(row)
+    .onConflictDoNothing({ target: songs.code })
+    .returning({ code: songs.code });
+  return inserted.length === 1;
+}
+
+export type LiveSong = Pick<typeof songs.$inferSelect, "code" | "genre" | "surprise" | "takeaways" | "makerId" | "createdAt">;
+
+/** The song with this link code, if it is younger than 90 days. */
+export async function findLiveSong(code: string): Promise<LiveSong | undefined> {
+  const [row] = await getDb()
+    .select({
+      code: songs.code,
+      genre: songs.genre,
+      surprise: songs.surprise,
+      takeaways: songs.takeaways,
+      makerId: songs.makerId,
+      createdAt: songs.createdAt,
+    })
+    .from(songs)
+    .where(and(eq(songs.code, code), live))
+    .limit(1);
+  return row;
 }
 
 /** Inserts songs, leaving any whose link code already exists. */

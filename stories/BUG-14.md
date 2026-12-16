@@ -15,3 +15,4 @@ Anything beyond this one correction.
 | After the fix | works | One list of codes; STR-2's server check uses it |
 ## Notes
 STR-2 must add these codes to ERROR_CODES when it adds the server-side notes check.
+- 2026-12-15: review of STR-2 round 1 notes STR-2 makes the notes codes come from the one list in lib/shared/errors.ts. Confirm and close at the batch stop.
