@@ -1,0 +1,1132 @@
+## Test changes: rule on each one ("C:/Users/MikeLee/AppData/Local/Temp/tmp.q2pzUepcBZ/policy/AGENTS.md", Rules for all work)
+
+### cec4664 Read the made code from the page, not the network, in the double-press tests
+Why: the double click / Enter twice tests read the song code from Playwright's response body after the song page had opened. Playwright often drops a body once the page navigates, so codes came back empty in about 1 run in 6 (posts was 1 every time). The check that one code came back is kept; it now reads the lines the page itself received (window.__lines, set by the same fetch wrapper the other tests use), which survives the client-side navigation. No check is removed or loosened: posts must still be 1, codes must still be exactly 1 and match the opened URL.
+To pass as written: the make form would have to hold off opening the song page until Playwright had read the body, for example a fixed wait before router.push. That slows every song page by the wait (REQ-7 AC3, AC5) to suit a test tool, and still would not be certain.
+
+Test-change: STR-5 read the made code from the page's own lines
+
+diff --git a/tests/e2e/progress-screen.spec.ts b/tests/e2e/progress-screen.spec.ts
+index 3c856b9..2ec85df 100644
+--- a/tests/e2e/progress-screen.spec.ts
++++ b/tests/e2e/progress-screen.spec.ts
+@@ -150,13 +150,8 @@ for (const how of ["double click", "Enter twice"] as const) {
+     page.on("request", (req) => {
+       if (req.method() === "POST" && new URL(req.url()).pathname === "/api/songs") posts.push(req.url());
+     });
+-    const codes: string[] = [];
+-    page.on("response", async (res) => {
+-      if (res.request().method() === "POST" && new URL(res.url()).pathname === "/api/songs") {
+-        const body = await res.text().catch(() => "");
+-        for (const m of body.matchAll(/"code":"([A-Za-z0-9]{10})"/g)) codes.push(m[1]);
+-      }
+-    });
++    // The song page opens without a page load, so the lines the page read are still in window.__lines.
++    await page.addInitScript(wrapFetch, false);
+     await page.goto("/");
+     await notes(page).fill(NOTES);
+     await tile(page, "Country").click();
+@@ -170,6 +165,8 @@ for (const how of ["double click", "Enter twice"] as const) {
+     await expect(page).toHaveURL(SONG_URL);
+     await page.waitForTimeout(500);
+     expect(posts).toHaveLength(1);
++    const lines = await page.evaluate(() => window.__lines);
++    const codes = lines.flatMap((l) => [...l.matchAll(/^\{"code":"([A-Za-z0-9]{10})"\}$/g)].map((m) => m[1]));
+     expect(codes).toHaveLength(1);
+     expect(page.url()).toContain(`/s/${codes[0]}`);
+   });
+
+## All commits and the whole change
+
+4ffeb06 Add STR-5 tests: the progress screen while the song is made
+Tests: STR-5
+
+cec4664 Read the made code from the page, not the network, in the double-press tests
+Why: the double click / Enter twice tests read the song code from Playwright's response body after the song page had opened. Playwright often drops a body once the page navigates, so codes came back empty in about 1 run in 6 (posts was 1 every time). The check that one code came back is kept; it now reads the lines the page itself received (window.__lines, set by the same fetch wrapper the other tests use), which survives the client-side navigation. No check is removed or loosened: posts must still be 1, codes must still be exactly 1 and match the opened URL.
+To pass as written: the make form would have to hold off opening the song page until Playwright had read the body, for example a fixed wait before router.push. That slows every song page by the wait (REQ-7 AC3, AC5) to suit a test tool, and still would not be certain.
+
+Test-change: STR-5 read the made code from the page's own lines
+
+8b13c70 Stream the stages of a make and show them on the progress screen
+POST /api/songs, asked for application/x-ndjson, sends one JSON line per stage, then the code or an error code. The make page shows the four stages from the mockup, opens the song page on the last line, and brings the form back on an error. A maker who leaves stops the make and no song is saved. song_ready logs the milliseconds.
+
+d9269f4 Record the STR-5 build report (round 1)
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+
+
+diff --git a/README.md b/README.md
+index 113ac49..b071f68 100644
+--- a/README.md
++++ b/README.md
+@@ -27,6 +27,8 @@ The seed adds two song pages to walk: `/s/launchsync` (Country) and `/s/surprise
+ 
+ The fake music service returns `tests/fixtures/song.mp3`, 62 seconds of silence, so every song page has a working player (play/pause, seek, `0:00 / 1:02`). Without `BLOB_STORE_ID` the MP3s are kept in `.tmp/audio/` and served from `/api/dev/audio/<name>`, which answers 404 when a Blob store is connected. Seed songs get the same MP3; a database seeded before STR-4 keeps songs with no audio, which show "The song didn't load.", so start from a fresh database. Notes that start with `[fake-music:fail]` make the fake music service fail, and no song is saved. On Vercel the MP3 goes to Blob with a 91-day expiry (`ttlDays: 91`).
+ 
++After **Make my song** the progress screen shows the four stages as the server reports them. `POST /api/songs` sent with `Accept: application/x-ndjson` (as the make page does) streams one JSON line per stage (`{"stage":"reading"}`, `takeaways`, `lyrics`, `recording`), then `{"code":"…"}` or `{"error":{"code":"…"}}`; without that header it answers `201 {"code":"…"}` as before. With the fakes the stages pass in well under a second; notes starting with `[fake-music:fail]` show the screen closing back to the form. If the maker closes the tab before the song is ready, no song is saved (`song_abandoned` in the log). Each saved song logs `song_ready` with its milliseconds, for the 2-minute target (REQ-7 AC5).
++
+ | Setting | Needed |
+ | --- | --- |
+ | `ANTHROPIC_API_KEY`, `ELEVENLABS_API_KEY` | always, unless `OUTSIDE_SERVICES=fake` |
+diff --git a/app/api/_respond.ts b/app/api/_respond.ts
+index e65809b..149aaf7 100644
+--- a/app/api/_respond.ts
++++ b/app/api/_respond.ts
+@@ -21,14 +21,24 @@ const STATUS: Record<ErrorCode, number> = {
+   music_failed: 500,
+   audio_upload_failed: 500,
+   not_found: 404,
++  // Nobody reads it: the maker has gone. 499 is the usual "client closed the request".
++  abandoned: 499,
+ };
+ 
+-export function respondError(error: unknown): Response {
+-  if (error instanceof SongError) {
+-    return Response.json({ error: { code: error.code } }, { status: STATUS[error.code] });
+-  }
++function errorCode(error: unknown): ErrorCode {
++  if (error instanceof SongError) return error.code;
+   log.error("unexpected_error", { code: "internal" });
+-  return Response.json({ error: { code: "internal" } }, { status: 500 });
++  return "internal";
++}
++
++export function respondError(error: unknown): Response {
++  const code = errorCode(error);
++  return Response.json({ error: { code } }, { status: STATUS[code] });
++}
++
++/** The last line of a make's stream when it fails: { error: { code } }, like the JSON reply. */
++export function errorEvent(error: unknown): { error: { code: ErrorCode } } {
++  return { error: { code: errorCode(error) } };
+ }
+ 
+ /**
+diff --git a/app/api/songs/route.ts b/app/api/songs/route.ts
+index e968b29..a96c4a8 100644
+--- a/app/api/songs/route.ts
++++ b/app/api/songs/route.ts
+@@ -1,13 +1,44 @@
+ import { MakeRequest } from "@/lib/shared/make-request";
+ import { SongError } from "@/lib/shared/errors";
+-import { makeSong } from "@/lib/songs/make-song";
++import { STREAM_TYPE, encodeEvent, type StreamEvent } from "@/lib/shared/stream-events";
++import { makeSong, type MakeInput } from "@/lib/songs/make-song";
+ import { resolveVisitor } from "@/lib/songs/visitor";
+-import { refuseCrossSite, respondError } from "../_respond";
++import { errorEvent, refuseCrossSite, respondError } from "../_respond";
+ 
+-// POST /api/songs: make a song from notes and a genre. Answers 201 with { code }.
+-// The staged stream of progress arrives with STR-5.
++// POST /api/songs: make a song from notes and a genre.
++// With Accept: application/x-ndjson (the make page) it streams one JSON line per stage, then a
++// last line with { code } or { error: { code } } (REQ-7). Otherwise it answers 201 with { code }.
++// When the maker leaves, the request's signal or the stream's cancel stops the make unsaved.
+ export const maxDuration = 300;
+ 
++function streamMake(input: MakeInput, request: Request, headers: Headers): Response {
++  const cancelled = new AbortController();
++  const left = AbortSignal.any([request.signal, cancelled.signal]);
++
++  const body = new ReadableStream<Uint8Array>({
++    start(controller) {
++      const send = (event: StreamEvent) => {
++        if (!cancelled.signal.aborted) controller.enqueue(encodeEvent(event));
++      };
++      void makeSong(input, { onStage: (stage) => send({ stage }), signal: left })
++        .then(
++          (song) => send({ code: song.code }),
++          (error: unknown) => send(errorEvent(error)),
++        )
++        .finally(() => {
++          if (!cancelled.signal.aborted) controller.close();
++        });
++    },
++    cancel() {
++      cancelled.abort();
++    },
++  });
++
++  headers.set("content-type", `${STREAM_TYPE}; charset=utf-8`);
++  headers.set("cache-control", "no-store");
++  return new Response(body, { status: 200, headers });
++}
++
+ export async function POST(request: Request): Promise<Response> {
+   const refused = refuseCrossSite(request);
+   if (refused) return refused;
+@@ -15,9 +46,13 @@ export async function POST(request: Request): Promise<Response> {
+     const body = MakeRequest.safeParse(await request.json().catch(() => undefined));
+     if (!body.success) throw new SongError("bad_request");
+     const visitor = resolveVisitor(request.headers.get("cookie"));
+-    const song = await makeSong({ notes: body.data.notes, genre: body.data.genre, visitorId: visitor.id });
++    const input = { notes: body.data.notes, genre: body.data.genre, visitorId: visitor.id };
+     const headers = new Headers();
+     if (visitor.setCookie) headers.set("set-cookie", visitor.setCookie);
++
++    if ((request.headers.get("accept") ?? "").includes(STREAM_TYPE)) return streamMake(input, request, headers);
++
++    const song = await makeSong(input, { signal: request.signal });
+     return Response.json({ code: song.code }, { status: 201, headers });
+   } catch (error) {
+     return respondError(error);
+diff --git a/app/app.css b/app/app.css
+index 47f7edf..e1612ac 100644
+--- a/app/app.css
++++ b/app/app.css
+@@ -33,6 +33,16 @@ textarea.notes { min-height: 240px; resize: vertical; }
+ .alert { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--color-danger-surface); color: var(--color-danger-ink); font-weight: var(--font-weight-medium); }
+ .alert-text { flex: 1; min-width: 200px; }
+ 
++/* Progress screen (docs/mockup.html#maker-making). It takes the make page's place, heading included. */
++.page:has(.making) > .page-head { display: none; }
++.making { display: grid; justify-items: center; gap: var(--space-4); padding: var(--space-6) var(--space-5); text-align: center; }
++.making .segments { width: 100%; max-width: 360px; color: var(--color-primary); }
++.stages { width: 100%; max-width: 360px; text-align: left; }
++.stage-done { color: var(--color-success-ink); }
++.stage-now { color: var(--color-link); }
++.stage-wait { color: var(--color-ink-muted); }
++.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
++
+ /* Song page */
+ .page-wide { max-width: 1040px; }
+ .song-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-5); align-items: start; }
+diff --git a/components/icon.tsx b/components/icon.tsx
+index c2fe554..19f6b07 100644
+--- a/components/icon.tsx
++++ b/components/icon.tsx
+@@ -46,6 +46,8 @@ const PATHS = {
+       <path d="M4 4l5 5" />
+     </>
+   ),
++  check: <path d="M5 12l5 5L20 7" />,
++  circle: <circle cx="12" cy="12" r="8" />,
+   play: <path d="M8 5v14l11-7z" />,
+   pause: (
+     <>
+@@ -64,8 +66,19 @@ const PATHS = {
+ 
+ export type IconName = keyof typeof PATHS;
+ 
+-export function Icon({ name, small = false, fill = false }: { name: IconName; small?: boolean; fill?: boolean }) {
+-  const className = ["icon", small && "icon-sm", fill && "icon-fill"].filter(Boolean).join(" ");
++export function Icon({
++  name,
++  small = false,
++  fill = false,
++  extra,
++}: {
++  name: IconName;
++  small?: boolean;
++  fill?: boolean;
++  /** One more class from the mockup, such as stage-done. */
++  extra?: string;
++}) {
++  const className = ["icon", small && "icon-sm", fill && "icon-fill", extra].filter(Boolean).join(" ");
+   return (
+     <svg className={className} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+       {PATHS[name]}
+diff --git a/components/make-form.tsx b/components/make-form.tsx
+index a7c7b34..2b1cc3d 100644
+--- a/components/make-form.tsx
++++ b/components/make-form.tsx
+@@ -1,28 +1,32 @@
+ "use client";
+ 
+ // The make form: notes box, live counter and genre tiles. Pressing Make my song checks the form
+-// in the browser (REQ-1, REQ-3), then sends the notes and genre to POST /api/songs and opens the
+-// song page (STR-2). The staged progress screen arrives in STR-5, the server-error and offline
+-// messages in STR-6.
++// in the browser (REQ-1, REQ-3), then sends the notes and genre to POST /api/songs. While the
++// server streams the stages, the progress screen takes the form's place (REQ-7, STR-5); the song
++// page opens on the last line. A failure brings the form back as it was. The server-error and
++// offline messages arrive in STR-6.
+ import { useRouter } from "next/navigation";
+-import { useId, useRef, useState, type FormEvent } from "react";
++import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+ 
+ import type { GenreId } from "@/lib/shared/genres";
+ import { ErrorReply, MadeReply } from "@/lib/shared/make-request";
+ import { MESSAGES, notesMessage } from "@/lib/shared/messages";
+ import { checkNotes, countChars, formatCounter } from "@/lib/shared/notes";
++import { STAGES, STREAM_TYPE, readMakeStream, type MakeOutcome, type StageId } from "@/lib/shared/stream-events";
+ import { GenreTiles } from "./genre-tiles";
+ import { Icon } from "./icon";
++import { ProgressScreen } from "./progress-screen";
+ 
+-type Outcome = { code: string } | { error: string | null };
+-
+-async function send(notes: string, genre: GenreId): Promise<Outcome> {
++async function send(notes: string, genre: GenreId, onStage: (stage: StageId) => void): Promise<MakeOutcome> {
+   try {
+     const res = await fetch("/api/songs", {
+       method: "POST",
+-      headers: { "content-type": "application/json" },
++      headers: { "content-type": "application/json", accept: STREAM_TYPE },
+       body: JSON.stringify({ notes, genre }),
+     });
++    if (res.ok && res.body && (res.headers.get("content-type") ?? "").startsWith(STREAM_TYPE)) {
++      return await readMakeStream(res.body, onStage);
++    }
+     const body: unknown = await res.json();
+     const made = MadeReply.safeParse(body);
+     if (res.ok && made.success) return { code: made.data.code };
+@@ -46,8 +50,23 @@ export function MakeForm() {
+   const [genreError, setGenreError] = useState<string | null>(null);
+   const [alert, setAlert] = useState<string | null>(null);
+   const [busy, setBusy] = useState(false);
++  // The progress screen: the genre being made and the index of the stage under way.
++  const [making, setMaking] = useState<{ genre: GenreId; current: number } | null>(null);
+   const sending = useRef(false);
+   const notesRef = useRef<HTMLTextAreaElement>(null);
++  const buttonRef = useRef<HTMLButtonElement>(null);
++  const refocus = useRef(false);
++
++  // When a failed make brings the form back, focus returns to the make button.
++  useEffect(() => {
++    if (making || !refocus.current) return;
++    refocus.current = false;
++    buttonRef.current?.focus();
++  }, [making]);
++
++  // If Next.js keeps this page while the song page shows, coming back shows the form, not the
++  // finished progress screen.
++  useEffect(() => () => setMaking(null), []);
+ 
+   async function submit(event: FormEvent<HTMLFormElement>) {
+     event.preventDefault();
+@@ -64,10 +83,15 @@ export function MakeForm() {
+     sending.current = true;
+     setBusy(true);
+     setAlert(null);
+-    const outcome = await send(notes, genre);
++    const picked = genre;
++    const outcome = await send(notes, picked, (stage) =>
++      setMaking({ genre: picked, current: STAGES.findIndex((s) => s.id === stage) }),
++    );
+     if ("code" in outcome) {
+       // The notes are discarded once the takeaways are made (REQ-13 AC1). Next.js keeps this page
+       // alive in the background after navigating, so the form is emptied rather than left holding them.
++      // Every stage is checked while the song page opens.
++      setMaking({ genre: picked, current: STAGES.length });
+       setNotes("");
+       setGenre(null);
+       sending.current = false;
+@@ -75,12 +99,16 @@ export function MakeForm() {
+       router.push(`/s/${outcome.code}`);
+       return;
+     }
+-    // The notes and genre stay as they are (REQ-4 AC5, REQ-11 AC3).
++    // The progress screen closes; the notes and genre stay as they are (REQ-4 AC5, REQ-11 AC3).
++    refocus.current = true;
++    setMaking(null);
+     if (outcome.error === "no_takeaways") setAlert(MESSAGES.noTakeaways);
+     sending.current = false;
+     setBusy(false);
+   }
+ 
++  if (making) return <ProgressScreen genre={making.genre} current={making.current} />;
++
+   return (
+     <form className="make-form" noValidate onSubmit={submit}>
+       {alert ? (
+@@ -129,6 +157,7 @@ export function MakeForm() {
+         error={genreError ?? undefined}
+       />
+       <button
++        ref={buttonRef}
+         className="btn btn-primary btn-lg btn-block btn-make"
+         type="submit"
+         disabled={busy}
+diff --git a/components/progress-screen.tsx b/components/progress-screen.tsx
+new file mode 100644
+index 0000000..55d940f
+--- /dev/null
++++ b/components/progress-screen.tsx
+@@ -0,0 +1,61 @@
++"use client";
++
++// The progress screen while a song is made: docs/mockup.html#maker-making (REQ-7 AC1, REQ-12).
++// Finished stages show a check, the current one is highlighted, the rest wait. Focus moves to the
++// heading when it opens, and a status region announces the current stage.
++import { useEffect, useRef } from "react";
++
++import { genreName, type GenreId } from "@/lib/shared/genres";
++import { STAGES } from "@/lib/shared/stream-events";
++import { GENRE_ICONS } from "./genre-tiles";
++import { Icon } from "./icon";
++
++/** current: the index of the stage under way; STAGES.length when all are done. */
++export function ProgressScreen({ genre, current }: { genre: GenreId; current: number }) {
++  const headingRef = useRef<HTMLHeadingElement>(null);
++  useEffect(() => headingRef.current?.focus(), []);
++
++  const now = STAGES[current];
++  return (
++    <div className="card making">
++      <span className="empty-icon">
++        <Icon name={GENRE_ICONS[genre]} />
++      </span>
++      <h1 ref={headingRef} tabIndex={-1}>
++        {genre === "surprise" ? "Making your song" : `Making your ${genreName(genre)} song`}
++      </h1>
++      <p className="t-muted">Stay on this page — your song opens here when it&apos;s ready.</p>
++      <div className="segments" aria-hidden="true">
++        {STAGES.map((stage, i) => (
++          <span key={stage.id} className={i < current ? "is-done" : i === current ? "is-now" : undefined} />
++        ))}
++      </div>
++      <ul className="list stages">
++        {STAGES.map((stage, i) =>
++          i < current ? (
++            <li className="list-item" key={stage.id}>
++              <Icon name="check" extra="stage-done" />
++              <span className="sr-only">Done: </span>
++              <span className="list-item-body">{stage.label}</span>
++            </li>
++          ) : i === current ? (
++            <li className="list-item" key={stage.id}>
++              <Icon name="note" extra="stage-now" />
++              <span className="sr-only">In progress: </span>
++              <span className="list-item-body list-item-title">{stage.label}…</span>
++            </li>
++          ) : (
++            <li className="list-item stage-wait" key={stage.id}>
++              <Icon name="circle" />
++              <span className="sr-only">Waiting: </span>
++              <span className="list-item-body">{stage.label}</span>
++            </li>
++          ),
++        )}
++      </ul>
++      <p className="sr-only" role="status">
++        {now ? `${now.label}…` : "Your song is ready."}
++      </p>
++    </div>
++  );
++}
+diff --git a/lib/shared/errors.ts b/lib/shared/errors.ts
+index dfe56c2..84cd4c0 100644
+--- a/lib/shared/errors.ts
++++ b/lib/shared/errors.ts
+@@ -24,6 +24,8 @@ export const ERROR_CODES = [
+   "audio_upload_failed",
+   // Song links (REQ-11 AC4)
+   "not_found",
++  // The maker left before the song was ready, so it is not made (PRD Assumptions)
++  "abandoned",
+ ] as const;
+ 
+ export type ErrorCode = (typeof ERROR_CODES)[number];
+diff --git a/lib/shared/stream-events.ts b/lib/shared/stream-events.ts
+new file mode 100644
+index 0000000..2381b75
+--- /dev/null
++++ b/lib/shared/stream-events.ts
+@@ -0,0 +1,83 @@
++// The stream of a make (docs/spec.md, "The path of one request"): POST /api/songs sends one JSON
++// line per stage as it starts, then a last line with the link code or an error code (REQ-7).
++// The server writes it with encodeEvent; the browser reads it with readMakeStream.
++import { z } from "zod";
++
++/** The four stages, in order, with the words REQ-7 AC1 gives. */
++export const STAGES = [
++  { id: "reading", label: "Reading your notes" },
++  { id: "takeaways", label: "Finding the takeaways" },
++  { id: "lyrics", label: "Writing the lyrics" },
++  { id: "recording", label: "Recording the song" },
++] as const;
++
++export type StageId = (typeof STAGES)[number]["id"];
++
++/** The browser asks for the stream with this Accept type; other callers get one JSON reply. */
++export const STREAM_TYPE = "application/x-ndjson";
++
++const StageIds = z.enum(["reading", "takeaways", "lyrics", "recording"] as const satisfies readonly StageId[]);
++
++export const StreamEvent = z.union([
++  z.strictObject({ stage: StageIds }),
++  z.strictObject({ code: z.string() }),
++  z.strictObject({ error: z.strictObject({ code: z.string() }) }),
++]);
++
++export type StreamEvent = z.infer<typeof StreamEvent>;
++
++const encoder = new TextEncoder();
++
++export function encodeEvent(event: StreamEvent): Uint8Array {
++  return encoder.encode(`${JSON.stringify(event)}\n`);
++}
++
++/** How a make ended: the new song's code, or an error code (null when there was none to read). */
++export type MakeOutcome = { code: string } | { error: string | null };
++
++/** A line that is not JSON, or not one of the events, is null. */
++async function parseLine(line: string): Promise<StreamEvent | null> {
++  const value: unknown = await new Response(line).json().catch(() => undefined);
++  const parsed = StreamEvent.safeParse(value);
++  return parsed.success ? parsed.data : null;
++}
++
++/**
++ * Reads the stream line by line, calling onStage for each stage, until the code or an error line.
++ * A line that is not an event, or a stream that stops first, is a failure with no code.
++ */
++export async function readMakeStream(
++  body: ReadableStream<Uint8Array>,
++  onStage: (stage: StageId) => void,
++): Promise<MakeOutcome> {
++  const decoder = new TextDecoder();
++  let buffered = "";
++  const handle = async (line: string): Promise<MakeOutcome | undefined> => {
++    if (line.trim() === "") return undefined;
++    const event = await parseLine(line);
++    if (!event) return { error: null };
++    if ("stage" in event) {
++      onStage(event.stage);
++      return undefined;
++    }
++    if ("code" in event) return { code: event.code };
++    return { error: event.error.code };
++  };
++
++  const reader = body.getReader();
++  try {
++    for (;;) {
++      const { done, value } = await reader.read();
++      buffered += done ? decoder.decode() : decoder.decode(value, { stream: true });
++      const lines = buffered.split("\n");
++      buffered = done ? "" : (lines.pop() ?? "");
++      for (const line of lines) {
++        const outcome = await handle(line);
++        if (outcome) return outcome;
++      }
++      if (done) return { error: null };
++    }
++  } finally {
++    reader.releaseLock();
++  }
++}
+diff --git a/lib/songs/make-song.ts b/lib/songs/make-song.ts
+index ae282fb..71e8fb4 100644
+--- a/lib/songs/make-song.ts
++++ b/lib/songs/make-song.ts
+@@ -8,6 +8,7 @@ import { SongError } from "@/lib/shared/errors";
+ import { NAMED_GENRES, isGenreId, type GenreId, type NamedGenreId } from "@/lib/shared/genres";
+ import { checkNotes } from "@/lib/shared/notes";
+ import { lyricsToText, type LyricPart } from "@/lib/shared/lyrics";
++import type { StageId } from "@/lib/shared/stream-events";
+ import { newLinkCode } from "./link-code";
+ import { writeLyrics } from "./lyrics";
+ import { findTakeaways } from "./takeaways";
+@@ -69,19 +70,45 @@ async function storeTrack(audio: Uint8Array): Promise<string> {
+   }
+ }
+ 
+-export async function makeSong({ notes, genre, visitorId }: MakeInput): Promise<{ code: string }> {
++/**
++ * onStage hears each stage as it starts (REQ-7 AC1). signal is aborted when the maker leaves:
++ * the make stops at the next stage and no song is saved (PRD Assumptions).
++ */
++export type MakeProgress = { onStage?: (stage: StageId) => void; signal?: AbortSignal };
++
++export async function makeSong(
++  { notes, genre, visitorId }: MakeInput,
++  { onStage, signal }: MakeProgress = {},
++): Promise<{ code: string }> {
+   const started = Date.now();
++  const stillWanted = () => {
++    if (!signal?.aborted) return;
++    log.info("song_abandoned", { ms: Date.now() - started });
++    throw new SongError("abandoned");
++  };
++  const begin = (stage: StageId) => {
++    stillWanted();
++    onStage?.(stage);
++  };
++
++  begin("reading");
+   const problem = checkNotes(notes);
+   if (problem) throw new SongError(problem.code);
+   if (!isGenreId(genre)) throw new SongError("genre_invalid");
+ 
+   const sung = pickGenre(genre);
++  begin("takeaways");
+   const takeaways = await findTakeaways(notes);
++  begin("lyrics");
+   const parts = await writeLyrics(takeaways, sung.genre);
+-  const audioUrl = await storeTrack(await recordTrack(parts, sung.genre));
++  begin("recording");
++  const audio = await recordTrack(parts, sung.genre);
++  stillWanted();
++  const audioUrl = await storeTrack(audio);
+   const lyrics = lyricsToText(parts);
+ 
+   for (let attempt = 0; attempt < CODE_ATTEMPTS; attempt++) {
++    stillWanted();
+     const code = newLinkCode();
+     const saved = await insertSong({
+       code,
+@@ -93,7 +120,8 @@ export async function makeSong({ notes, genre, visitorId }: MakeInput): Promise<
+       makerId: visitorId,
+     });
+     if (saved) {
+-      log.info("song_made", { song: code, ms: Date.now() - started });
++      // Measures REQ-7 AC5 (95% within 2 minutes) in production.
++      log.info("song_ready", { song: code, ms: Date.now() - started });
+       return { code };
+     }
+   }
+diff --git a/tests/api/progress.test.ts b/tests/api/progress.test.ts
+new file mode 100644
+index 0000000..f454e5d
+--- /dev/null
++++ b/tests/api/progress.test.ts
+@@ -0,0 +1,209 @@
++import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
++import { closePool, getPool } from "@/lib/db/client";
++import type { MusicRequest } from "@/lib/services/music";
++
++// STR-5: POST /api/songs streams the stages of a make, one JSON line each, then a final line with
++// the link code or an error code (REQ-7). The browser asks for the stream with
++// Accept: application/x-ndjson. Runs against the test database and the fakes; the music service
++// is wrapped so a test can hold it, like a maker closing the tab while the song records.
++
++const hold = vi.hoisted(() => ({ musicMs: 0 }));
++
++vi.mock("@/lib/services", async (importOriginal) => {
++  const real = await importOriginal<typeof import("@/lib/services")>();
++  return {
++    ...real,
++    getMusic: () => {
++      const music = real.getMusic();
++      return {
++        compose: async (request: MusicRequest) => {
++          if (hold.musicMs) await new Promise((resolve) => setTimeout(resolve, hold.musicMs));
++          return music.compose(request);
++        },
++      };
++    },
++  };
++});
++
++const SITE = "http://localhost:3000";
++const NOTES = [
++  "Christmas party planning, Dec 1.",
++  "The party moves to the 19th so the warehouse team can come.",
++  "Sam books the room and the caterer by Friday.",
++  "Everyone brings one wrapped gift under twenty dollars.",
++  "The playlist is Jo's job this year.",
++  "Next check-in is Monday at noon.",
++].join(" ");
++
++type Line = { stage?: string; code?: string; error?: { code: string } };
++
++function request(body: unknown, init: { accept?: string; signal?: AbortSignal; cookie?: string } = {}): Request {
++  const headers = new Headers({ "content-type": "application/json", host: "localhost:3000", origin: SITE });
++  headers.set("accept", init.accept ?? "application/x-ndjson");
++  if (init.cookie) headers.set("cookie", init.cookie);
++  return new Request(`${SITE}/api/songs`, { method: "POST", headers, body: JSON.stringify(body), signal: init.signal });
++}
++
++async function post(body: unknown, init?: Parameters<typeof request>[1]): Promise<Response> {
++  const { POST } = await import("@/app/api/songs/route");
++  return POST(request(body, init));
++}
++
++async function lines(res: Response): Promise<Line[]> {
++  const text = await res.text();
++  expect(text.endsWith("\n")).toBe(true);
++  return text
++    .split("\n")
++    .filter((l) => l !== "")
++    .map((l) => JSON.parse(l));
++}
++
++async function rowCount(): Promise<number> {
++  const { rows } = await getPool().query("select count(*)::int as n from songs");
++  return rows[0].n;
++}
++
++function captureLogs() {
++  const out = vi.spyOn(console, "log").mockImplementation(() => {});
++  const err = vi.spyOn(console, "error").mockImplementation(() => {});
++  return () => [...out.mock.calls, ...err.mock.calls].map((c) => c.map(String).join(" "));
++}
++
++const STAGES = [{ stage: "reading" }, { stage: "takeaways" }, { stage: "lyrics" }, { stage: "recording" }];
++
++describe("POST /api/songs, streamed", () => {
++  afterEach(() => {
++    hold.musicMs = 0;
++    vi.restoreAllMocks();
++  });
++  afterAll(() => closePool());
++
++  it("still runs for up to 300 seconds (rule 23)", async () => {
++    const route = await import("@/app/api/songs/route");
++    expect(route.maxDuration).toBe(300);
++  });
++
++  it("sends one JSON line per stage, in order, then a final line with the code of the saved song", async () => {
++    captureLogs();
++    const before = await rowCount();
++    const res = await post({ notes: NOTES, genre: "christmas" });
++    expect(res.status).toBe(200);
++    expect(res.headers.get("content-type")).toMatch(/^application\/x-ndjson/);
++    expect(res.headers.get("set-cookie")).toMatch(/visitor=[0-9a-f]{32}/);
++
++    const got = await lines(res);
++    expect(got.slice(0, 4)).toEqual(STAGES);
++    expect(got).toHaveLength(5);
++    expect(Object.keys(got[4])).toEqual(["code"]);
++    expect(got[4].code).toMatch(/^[A-Za-z0-9]{10}$/);
++
++    expect(await rowCount()).toBe(before + 1);
++    const { rows } = await getPool().query("select genre from songs where code = $1", [got[4].code]);
++    expect(rows[0].genre).toBe("christmas");
++  });
++
++  it("a failing music service: the stages so far, then an error line with its code, and no song", async () => {
++    captureLogs();
++    const before = await rowCount();
++    const res = await post({ notes: `[fake-music:fail] ${NOTES}`, genre: "rock" });
++    expect(res.status).toBe(200);
++    const got = await lines(res);
++    expect(got).toEqual([...STAGES, { error: { code: "music_failed" } }]);
++    expect(await rowCount()).toBe(before);
++  });
++
++  it("too few takeaways: an error line with no_takeaways after the takeaways stage, and no song", async () => {
++    captureLogs();
++    const before = await rowCount();
++    const notes = `[fake-takeaways:2] ${"Filler words that only pad the notes out to length. ".repeat(5)}`;
++    const got = await lines(await post({ notes, genre: "pop" }));
++    expect(got).toEqual([STAGES[0], STAGES[1], { error: { code: "no_takeaways" } }]);
++    expect(await rowCount()).toBe(before);
++  });
++
++  it("notes that fail the server's check end the stream with their code", async () => {
++    captureLogs();
++    const got = await lines(await post({ notes: "n".repeat(199), genre: "country" }));
++    expect(got.at(-1)).toEqual({ error: { code: "notes_too_short" } });
++    expect(got.some((l) => "code" in l)).toBe(false);
++  });
++
++  it("a request from another site is refused before any stream starts", async () => {
++    const { POST } = await import("@/app/api/songs/route");
++    const req = request({ notes: NOTES, genre: "pop" });
++    const headers = new Headers(req.headers);
++    headers.set("origin", "https://evil.example");
++    const res = await POST(new Request(req, { headers }));
++    expect(res.status).toBe(403);
++    expect(await res.json()).toEqual({ error: { code: "forbidden_origin" } });
++  });
++
++  it("the maker closes the tab mid-make (the stream is cancelled): no song row is saved", async () => {
++    const logs = captureLogs();
++    hold.musicMs = 300;
++    const before = await rowCount();
++    const res = await post({ notes: NOTES, genre: "country" });
++    const reader = res.body!.getReader();
++    const first = new TextDecoder().decode((await reader.read()).value);
++    expect(first.split("\n")[0]).toBe('{"stage":"reading"}');
++    await reader.cancel();
++
++    await vi.waitFor(() => expect(logs().some((l) => l.includes('"event":"song_abandoned"'))).toBe(true), {
++      timeout: 5_000,
++    });
++    expect(await rowCount()).toBe(before);
++    expect(logs().some((l) => l.includes('"event":"song_ready"'))).toBe(false);
++  });
++
++  it("the maker closes the tab mid-make (the request is aborted): no song row is saved", async () => {
++    const logs = captureLogs();
++    hold.musicMs = 300;
++    const before = await rowCount();
++    const controller = new AbortController();
++    const res = await post({ notes: NOTES, genre: "metal" }, { signal: controller.signal });
++    expect(res.status).toBe(200);
++    controller.abort();
++
++    await vi.waitFor(() => expect(logs().some((l) => l.includes('"event":"song_abandoned"'))).toBe(true), {
++      timeout: 5_000,
++    });
++    expect(await rowCount()).toBe(before);
++    expect(logs().some((l) => l.includes('"event":"song_ready"'))).toBe(false);
++  });
++
++  it("an aborted request without the stream saves no song either", async () => {
++    const logs = captureLogs();
++    hold.musicMs = 300;
++    const before = await rowCount();
++    const controller = new AbortController();
++    const pending = post({ notes: NOTES, genre: "pop" }, { signal: controller.signal, accept: "application/json" });
++    setTimeout(() => controller.abort(), 50);
++    await pending;
++    expect(await rowCount()).toBe(before);
++    expect(logs().some((l) => l.includes('"event":"song_abandoned"'))).toBe(true);
++  });
++
++  it("logs song_ready with the code and milliseconds, and no notes, takeaways, lyrics or visitor id", async () => {
++    const logs = captureLogs();
++    const id = "0123456789abcdef0123456789abcdef";
++    const got = await lines(await post({ notes: NOTES, genre: "christmas" }, { cookie: `visitor=${id}` }));
++    const code = got.at(-1)!.code!;
++
++    const ready = logs().filter((l) => l.includes('"event":"song_ready"'));
++    expect(ready).toHaveLength(1);
++    const line = JSON.parse(ready[0]);
++    expect(Object.keys(line).sort()).toEqual(["event", "level", "ms", "song", "time"]);
++    expect(line.song).toBe(code);
++    expect(Number.isInteger(line.ms)).toBe(true);
++    expect(line.ms).toBeGreaterThanOrEqual(0);
++
++    const { rows } = await getPool().query("select takeaways, lyrics from songs where code = $1", [code]);
++    const all = logs().join("\n");
++    expect(all).not.toContain(id);
++    expect(all).not.toContain("warehouse team");
++    for (const takeaway of rows[0].takeaways as string[]) expect(all).not.toContain(takeaway);
++    for (const lyric of (rows[0].lyrics as string).split("\n").filter((l) => l.length > 8 && !/^\[/.test(l))) {
++      expect(all).not.toContain(lyric);
++    }
++  });
++});
+diff --git a/tests/e2e/progress-screen.spec.ts b/tests/e2e/progress-screen.spec.ts
+new file mode 100644
+index 0000000..2ec85df
+--- /dev/null
++++ b/tests/e2e/progress-screen.spec.ts
+@@ -0,0 +1,239 @@
++import { expect, test, type Page } from "@playwright/test";
++
++// STR-5: the progress screen while the song is made (REQ-7, REQ-12), docs/mockup.html#maker-making.
++// Runs at 1280 and 390 (playwright.config.ts). The fakes answer at once, so a script wraps the
++// browser's fetch: it keeps the lines of the /api/songs stream and hands them to the page one at a
++// time when the test calls release(). Every line the page received is kept in window.__lines.
++
++const NOTES = [
++  "Christmas party planning, Dec 1.",
++  "The party moves to the 19th so the warehouse team can come.",
++  "Sam books the room and the caterer by Friday.",
++  "Everyone brings one wrapped gift under twenty dollars.",
++  "The playlist is Jo's job this year.",
++  "Next check-in is Monday at noon.",
++].join("\n");
++
++const LABELS = ["Reading your notes", "Finding the takeaways", "Writing the lyrics", "Recording the song"];
++const SONG_URL = /\/s\/[A-Za-z0-9]{10}$/;
++
++declare global {
++  interface Window {
++    __release?: (() => void) | null;
++    __lines: string[];
++    __held: boolean;
++  }
++}
++
++function wrapFetch(held: boolean) {
++  window.__lines = [];
++  window.__held = held;
++  const original = window.fetch.bind(window);
++  window.fetch = async (input, init) => {
++    const res = await original(input, init);
++    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
++    if (!url.includes("/api/songs") || !(res.headers.get("content-type") ?? "").includes("ndjson")) return res;
++    const lines = (await res.text()).split("\n").filter(Boolean);
++    let i = 0;
++    const encoder = new TextEncoder();
++    const body = new ReadableStream<Uint8Array>({
++      async pull(controller) {
++        if (i >= lines.length) {
++          controller.close();
++          return;
++        }
++        if (window.__held) await new Promise<void>((resolve) => (window.__release = resolve));
++        window.__lines.push(lines[i]);
++        controller.enqueue(encoder.encode(`${lines[i++]}\n`));
++      },
++    });
++    return new Response(body, { status: res.status, headers: res.headers });
++  };
++}
++
++async function release(page: Page) {
++  await page.waitForFunction(() => typeof window.__release === "function");
++  await page.evaluate(() => {
++    const resolve = window.__release!;
++    window.__release = null;
++    resolve();
++  });
++}
++
++const notes = (page: Page) => page.getByRole("textbox", { name: "Your notes" });
++const makeButton = (page: Page) => page.getByRole("button", { name: "Make my song" });
++const tile = (page: Page, name: string) => page.locator("label.genre", { hasText: name });
++const screen = (page: Page) => page.locator(".card.making");
++const stage = (page: Page, i: number) => screen(page).locator("ul.stages > li.list-item").nth(i);
++
++async function startMaking(page: Page, genre: string, text = NOTES) {
++  await page.goto("/");
++  await notes(page).fill(text);
++  await tile(page, genre).click();
++  await makeButton(page).click();
++}
++
++/** Stages before `now` are checked, `now` is highlighted, the rest wait. now = 4: all checked. */
++async function expectStages(page: Page, now: number) {
++  await expect(screen(page).locator("ul.stages > li.list-item")).toHaveCount(4);
++  for (let i = 0; i < 4; i++) {
++    const item = stage(page, i);
++    if (i < now) {
++      await expect(item.locator("svg.stage-done")).toHaveCount(1);
++      await expect(item.locator(".list-item-body")).toHaveText(LABELS[i]);
++    } else if (i === now) {
++      await expect(item.locator("svg.stage-now")).toHaveCount(1);
++      await expect(item.locator(".list-item-body.list-item-title")).toHaveText(`${LABELS[i]}…`);
++    } else {
++      await expect(item).toHaveClass(/\bstage-wait\b/);
++      await expect(item.locator(".list-item-body")).toHaveText(LABELS[i]);
++    }
++  }
++  await expect(screen(page).locator(".segments > span.is-done")).toHaveCount(Math.min(now, 4));
++  await expect(screen(page).locator(".segments > span.is-now")).toHaveCount(now < 4 ? 1 : 0);
++}
++
++test("a Christmas song: four stages appear in order, each checked as it finishes, then the song page opens", async ({
++  page,
++}) => {
++  await page.addInitScript(wrapFetch, true);
++  await startMaking(page, "Christmas");
++
++  for (let now = 0; now < 4; now++) {
++    await release(page);
++    await expect(screen(page)).toBeVisible();
++    await expect(screen(page).getByRole("heading", { level: 1 })).toHaveText("Making your Christmas song");
++    await expect(screen(page).getByText("Stay on this page — your song opens here when it's ready.")).toBeVisible();
++    await expectStages(page, now);
++    // The form is gone while the song is made, so it cannot be sent again.
++    await expect(makeButton(page)).toHaveCount(0);
++  }
++
++  await release(page);
++  await expect(page).toHaveURL(SONG_URL);
++  await expect(page.locator(".page-head .chip")).toHaveText("Christmas");
++});
++
++test("an error line closes the progress screen, opens no song page, and its code reaches the browser", async ({
++  page,
++}) => {
++  await page.addInitScript(wrapFetch, false);
++  const text = `[fake-music:fail] ${NOTES}`;
++  await startMaking(page, "Rock", text);
++
++  await expect.poll(() => page.evaluate(() => window.__lines.at(-1) ?? "")).toBe('{"error":{"code":"music_failed"}}');
++  await expect(screen(page)).toHaveCount(0);
++  await expect(page).toHaveURL(/\/$/);
++  await expect(notes(page)).toHaveValue(text);
++  await expect(page.getByRole("radio", { name: "Rock", exact: true })).toBeChecked();
++  await expect(makeButton(page)).toBeEnabled();
++  const lines = await page.evaluate(() => window.__lines);
++  expect(lines.some((l) => l.includes('"code":"') && !l.includes("error"))).toBe(false);
++});
++
++test("the progress screen shows while held, then an error line closes it", async ({ page }) => {
++  await page.addInitScript(wrapFetch, true);
++  await startMaking(page, "Pop", `[fake-music:fail] ${NOTES}`);
++  for (let now = 0; now < 4; now++) {
++    await release(page);
++    await expectStages(page, now);
++  }
++  await release(page);
++  await expect(screen(page)).toHaveCount(0);
++  await expect(page).toHaveURL(/\/$/);
++  await expect(makeButton(page)).toBeEnabled();
++});
++
++for (const how of ["double click", "Enter twice"] as const) {
++  test(`${how} on Make my song sends exactly one request and makes one song`, async ({ page }) => {
++    const posts: string[] = [];
++    page.on("request", (req) => {
++      if (req.method() === "POST" && new URL(req.url()).pathname === "/api/songs") posts.push(req.url());
++    });
++    // The song page opens without a page load, so the lines the page read are still in window.__lines.
++    await page.addInitScript(wrapFetch, false);
++    await page.goto("/");
++    await notes(page).fill(NOTES);
++    await tile(page, "Country").click();
++    if (how === "double click") {
++      await makeButton(page).dblclick();
++    } else {
++      await makeButton(page).focus();
++      await page.keyboard.press("Enter");
++      await page.keyboard.press("Enter");
++    }
++    await expect(page).toHaveURL(SONG_URL);
++    await page.waitForTimeout(500);
++    expect(posts).toHaveLength(1);
++    const lines = await page.evaluate(() => window.__lines);
++    const codes = lines.flatMap((l) => [...l.matchAll(/^\{"code":"([A-Za-z0-9]{10})"\}$/g)].map((m) => m[1]));
++    expect(codes).toHaveLength(1);
++    expect(page.url()).toContain(`/s/${codes[0]}`);
++  });
++}
++
++test("the progress screen at this width and by screen reader: readable, current stage announced", async ({ page }) => {
++  await page.addInitScript(wrapFetch, true);
++  await startMaking(page, "Country");
++  for (let i = 0; i < 3; i++) await release(page);
++  await expectStages(page, 2);
++
++  // Focus moves to the progress screen's heading, so a screen reader lands on it.
++  await expect(screen(page).getByRole("heading", { level: 1, name: "Making your Country song" })).toBeFocused();
++  // The current stage is announced through a status region; each stage says where it is.
++  await expect(screen(page).getByRole("status")).toHaveText("Writing the lyrics…");
++  await expect(stage(page, 0)).toContainText("Done");
++  await expect(stage(page, 2)).toContainText("In progress");
++  await expect(stage(page, 3)).toContainText("Waiting");
++  // The stage icons and the segments are decoration.
++  for (const el of await screen(page).locator("svg").all()) await expect(el).toHaveAttribute("aria-hidden", "true");
++  await expect(screen(page).locator(".segments")).toHaveAttribute("aria-hidden", "true");
++
++  await release(page);
++  await expect(screen(page).getByRole("status")).toHaveText("Recording the song…");
++
++  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
++  expect(overflow).toBeLessThanOrEqual(0);
++  const vw = page.viewportSize()!.width;
++  for (const loc of [screen(page), ...(await screen(page).locator("li.list-item, h1, p.t-muted").all())]) {
++    const box = (await loc.boundingBox())!;
++    expect(box.x).toBeGreaterThanOrEqual(0);
++    expect(box.x + box.width).toBeLessThanOrEqual(vw);
++  }
++  // The make page's own heading gives way to the progress screen's.
++  await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
++
++  const failures = await page.evaluate(() => {
++    const parse = (c: string) => {
++      const m = c.match(/rgba?\(([^)]+)\)/);
++      if (!m) return null;
++      const [r, g, b, a = 1] = m[1].split(/[ ,/]+/).filter(Boolean).map(Number);
++      return { r, g, b, a };
++    };
++    const lum = ({ r, g, b }: { r: number; g: number; b: number }) => {
++      const f = (v: number) => {
++        const s = v / 255;
++        return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
++      };
++      return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
++    };
++    const background = (el: Element | null) => {
++      for (let e = el; e; e = e.parentElement) {
++        const c = parse(getComputedStyle(e).backgroundColor);
++        if (c && c.a > 0) return c;
++      }
++      return { r: 255, g: 255, b: 255, a: 1 };
++    };
++    const out: string[] = [];
++    for (const sel of [".making h1", ".making p.t-muted", ".making .list-item-body"]) {
++      for (const el of Array.from(document.querySelectorAll(sel))) {
++        const fg = parse(getComputedStyle(el).color)!;
++        const [l1, l2] = [lum(fg), lum(background(el))].sort((a, b) => b - a);
++        const ratio = (l1 + 0.05) / (l2 + 0.05);
++        if (ratio < 4.5) out.push(`${sel} ${ratio.toFixed(2)}`);
++      }
++    }
++    return out;
++  });
++  expect(failures).toEqual([]);
++});
+diff --git a/tests/unit/stream-events.test.ts b/tests/unit/stream-events.test.ts
+new file mode 100644
+index 0000000..7a1c7ee
+--- /dev/null
++++ b/tests/unit/stream-events.test.ts
+@@ -0,0 +1,88 @@
++import { describe, expect, it } from "vitest";
++import { STAGES, STREAM_TYPE, encodeEvent, readMakeStream, type StageId } from "@/lib/shared/stream-events";
++
++// STR-5: the stream of a make, one JSON line per stage then a final line (REQ-7 AC1, AC3).
++// The browser reads it with readMakeStream; the server writes it with encodeEvent.
++
++function streamOf(chunks: string[]): ReadableStream<Uint8Array> {
++  const encoder = new TextEncoder();
++  return new ReadableStream({
++    start(controller) {
++      for (const chunk of chunks) controller.enqueue(encoder.encode(chunk));
++      controller.close();
++    },
++  });
++}
++
++async function read(chunks: string[]) {
++  const seen: StageId[] = [];
++  const outcome = await readMakeStream(streamOf(chunks), (stage) => seen.push(stage));
++  return { seen, outcome };
++}
++
++const FULL = [
++  '{"stage":"reading"}\n',
++  '{"stage":"takeaways"}\n',
++  '{"stage":"lyrics"}\n',
++  '{"stage":"recording"}\n',
++  '{"code":"Ab3dEf7hJk"}\n',
++];
++
++describe("the make stream", () => {
++  it("names the four stages in order with the PRD's words", () => {
++    expect(STAGES.map((s) => s.label)).toEqual([
++      "Reading your notes",
++      "Finding the takeaways",
++      "Writing the lyrics",
++      "Recording the song",
++    ]);
++    expect(STAGES.map((s) => s.id)).toEqual(["reading", "takeaways", "lyrics", "recording"]);
++  });
++
++  it("is newline-delimited JSON", () => {
++    expect(STREAM_TYPE).toBe("application/x-ndjson");
++    expect(new TextDecoder().decode(encodeEvent({ stage: "lyrics" }))).toBe('{"stage":"lyrics"}\n');
++    expect(new TextDecoder().decode(encodeEvent({ code: "Ab3dEf7hJk" }))).toBe('{"code":"Ab3dEf7hJk"}\n');
++    expect(new TextDecoder().decode(encodeEvent({ error: { code: "music_failed" } }))).toBe(
++      '{"error":{"code":"music_failed"}}\n',
++    );
++  });
++
++  it("reports each stage in order, then the code", async () => {
++    const { seen, outcome } = await read(FULL);
++    expect(seen).toEqual(["reading", "takeaways", "lyrics", "recording"]);
++    expect(outcome).toEqual({ code: "Ab3dEf7hJk" });
++  });
++
++  it("reads lines split across chunks, and several lines in one chunk", async () => {
++    const text = FULL.join("");
++    const { seen, outcome } = await read([text.slice(0, 7), text.slice(7, 30), text.slice(30, 31), text.slice(31)]);
++    expect(seen).toEqual(["reading", "takeaways", "lyrics", "recording"]);
++    expect(outcome).toEqual({ code: "Ab3dEf7hJk" });
++
++    const together = await read([FULL.slice(0, 3).join(""), FULL.slice(3).join("")]);
++    expect(together.seen).toEqual(["reading", "takeaways", "lyrics", "recording"]);
++  });
++
++  it("a final line without a newline still counts", async () => {
++    const { outcome } = await read([...FULL.slice(0, 4), '{"code":"Ab3dEf7hJk"}']);
++    expect(outcome).toEqual({ code: "Ab3dEf7hJk" });
++  });
++
++  it("an error line ends the make with its code", async () => {
++    const { seen, outcome } = await read([FULL[0], FULL[1], '{"error":{"code":"no_takeaways"}}\n']);
++    expect(seen).toEqual(["reading", "takeaways"]);
++    expect(outcome).toEqual({ error: "no_takeaways" });
++  });
++
++  it("a stream that stops before its last line is a failure with no code", async () => {
++    const { seen, outcome } = await read(FULL.slice(0, 3));
++    expect(seen).toEqual(["reading", "takeaways", "lyrics"]);
++    expect(outcome).toEqual({ error: null });
++  });
++
++  it("a line that is not one of the events is a failure with no code", async () => {
++    expect((await read([FULL[0], "<html>oops</html>\n"])).outcome).toEqual({ error: null });
++    expect((await read([FULL[0], '{"stage":"mixing"}\n'])).outcome).toEqual({ error: null });
++  });
++});
