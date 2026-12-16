@@ -27,6 +27,8 @@ The seed adds two song pages to walk: `/s/launchsync` (Country) and `/s/surprise
 
 The fake music service returns `tests/fixtures/song.mp3`, 62 seconds of silence, so every song page has a working player (play/pause, seek, `0:00 / 1:02`). Without `BLOB_STORE_ID` the MP3s are kept in `.tmp/audio/` and served from `/api/dev/audio/<name>`, which answers 404 when a Blob store is connected. Seed songs get the same MP3; a database seeded before STR-4 keeps songs with no audio, which show "The song didn't load.", so start from a fresh database. Notes that start with `[fake-music:fail]` make the fake music service fail, and no song is saved. On Vercel the MP3 goes to Blob with a 91-day expiry (`ttlDays: 91`).
 
+After **Make my song** the progress screen shows the four stages as the server reports them. `POST /api/songs` sent with `Accept: application/x-ndjson` (as the make page does) streams one JSON line per stage (`{"stage":"reading"}`, `takeaways`, `lyrics`, `recording`), then `{"code":"…"}` or `{"error":{"code":"…"}}`; without that header it answers `201 {"code":"…"}` as before. With the fakes the stages pass in well under a second; notes starting with `[fake-music:fail]` show the screen closing back to the form. If the maker closes the tab before the song is ready, no song is saved (`song_abandoned` in the log). Each saved song logs `song_ready` with its milliseconds, for the 2-minute target (REQ-7 AC5).
+
 | Setting | Needed |
 | --- | --- |
 | `ANTHROPIC_API_KEY`, `ELEVENLABS_API_KEY` | always, unless `OUTSIDE_SERVICES=fake` |

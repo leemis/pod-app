@@ -24,6 +24,8 @@ export const ERROR_CODES = [
   "audio_upload_failed",
   // Song links (REQ-11 AC4)
   "not_found",
+  // The maker left before the song was ready, so it is not made (PRD Assumptions)
+  "abandoned",
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];

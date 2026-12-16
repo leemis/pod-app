@@ -1,28 +1,32 @@
 "use client";
 
 // The make form: notes box, live counter and genre tiles. Pressing Make my song checks the form
-// in the browser (REQ-1, REQ-3), then sends the notes and genre to POST /api/songs and opens the
-// song page (STR-2). The staged progress screen arrives in STR-5, the server-error and offline
-// messages in STR-6.
+// in the browser (REQ-1, REQ-3), then sends the notes and genre to POST /api/songs. While the
+// server streams the stages, the progress screen takes the form's place (REQ-7, STR-5); the song
+// page opens on the last line. A failure brings the form back as it was. The server-error and
+// offline messages arrive in STR-6.
 import { useRouter } from "next/navigation";
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
 import type { GenreId } from "@/lib/shared/genres";
 import { ErrorReply, MadeReply } from "@/lib/shared/make-request";
 import { MESSAGES, notesMessage } from "@/lib/shared/messages";
 import { checkNotes, countChars, formatCounter } from "@/lib/shared/notes";
+import { STAGES, STREAM_TYPE, readMakeStream, type MakeOutcome, type StageId } from "@/lib/shared/stream-events";
 import { GenreTiles } from "./genre-tiles";
 import { Icon } from "./icon";
+import { ProgressScreen } from "./progress-screen";
 
-type Outcome = { code: string } | { error: string | null };
-
-async function send(notes: string, genre: GenreId): Promise<Outcome> {
+async function send(notes: string, genre: GenreId, onStage: (stage: StageId) => void): Promise<MakeOutcome> {
   try {
     const res = await fetch("/api/songs", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", accept: STREAM_TYPE },
       body: JSON.stringify({ notes, genre }),
     });
+    if (res.ok && res.body && (res.headers.get("content-type") ?? "").startsWith(STREAM_TYPE)) {
+      return await readMakeStream(res.body, onStage);
+    }
     const body: unknown = await res.json();
     const made = MadeReply.safeParse(body);
     if (res.ok && made.success) return { code: made.data.code };
@@ -46,8 +50,23 @@ export function MakeForm() {
   const [genreError, setGenreError] = useState<string | null>(null);
   const [alert, setAlert] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // The progress screen: the genre being made and the index of the stage under way.
+  const [making, setMaking] = useState<{ genre: GenreId; current: number } | null>(null);
   const sending = useRef(false);
   const notesRef = useRef<HTMLTextAreaElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const refocus = useRef(false);
+
+  // When a failed make brings the form back, focus returns to the make button.
+  useEffect(() => {
+    if (making || !refocus.current) return;
+    refocus.current = false;
+    buttonRef.current?.focus();
+  }, [making]);
+
+  // If Next.js keeps this page while the song page shows, coming back shows the form, not the
+  // finished progress screen.
+  useEffect(() => () => setMaking(null), []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -64,10 +83,15 @@ export function MakeForm() {
     sending.current = true;
     setBusy(true);
     setAlert(null);
-    const outcome = await send(notes, genre);
+    const picked = genre;
+    const outcome = await send(notes, picked, (stage) =>
+      setMaking({ genre: picked, current: STAGES.findIndex((s) => s.id === stage) }),
+    );
     if ("code" in outcome) {
       // The notes are discarded once the takeaways are made (REQ-13 AC1). Next.js keeps this page
       // alive in the background after navigating, so the form is emptied rather than left holding them.
+      // Every stage is checked while the song page opens.
+      setMaking({ genre: picked, current: STAGES.length });
       setNotes("");
       setGenre(null);
       sending.current = false;
@@ -75,11 +99,15 @@ export function MakeForm() {
       router.push(`/s/${outcome.code}`);
       return;
     }
-    // The notes and genre stay as they are (REQ-4 AC5, REQ-11 AC3).
+    // The progress screen closes; the notes and genre stay as they are (REQ-4 AC5, REQ-11 AC3).
+    refocus.current = true;
+    setMaking(null);
     if (outcome.error === "no_takeaways") setAlert(MESSAGES.noTakeaways);
     sending.current = false;
     setBusy(false);
   }
+
+  if (making) return <ProgressScreen genre={making.genre} current={making.current} />;
 
   return (
     <form className="make-form" noValidate onSubmit={submit}>
@@ -129,6 +157,7 @@ export function MakeForm() {
         error={genreError ?? undefined}
       />
       <button
+        ref={buttonRef}
         className="btn btn-primary btn-lg btn-block btn-make"
         type="submit"
         disabled={busy}
