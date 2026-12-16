@@ -150,13 +150,8 @@ for (const how of ["double click", "Enter twice"] as const) {
     page.on("request", (req) => {
       if (req.method() === "POST" && new URL(req.url()).pathname === "/api/songs") posts.push(req.url());
     });
-    const codes: string[] = [];
-    page.on("response", async (res) => {
-      if (res.request().method() === "POST" && new URL(res.url()).pathname === "/api/songs") {
-        const body = await res.text().catch(() => "");
-        for (const m of body.matchAll(/"code":"([A-Za-z0-9]{10})"/g)) codes.push(m[1]);
-      }
-    });
+    // The song page opens without a page load, so the lines the page read are still in window.__lines.
+    await page.addInitScript(wrapFetch, false);
     await page.goto("/");
     await notes(page).fill(NOTES);
     await tile(page, "Country").click();
@@ -170,6 +165,8 @@ for (const how of ["double click", "Enter twice"] as const) {
     await expect(page).toHaveURL(SONG_URL);
     await page.waitForTimeout(500);
     expect(posts).toHaveLength(1);
+    const lines = await page.evaluate(() => window.__lines);
+    const codes = lines.flatMap((l) => [...l.matchAll(/^\{"code":"([A-Za-z0-9]{10})"\}$/g)].map((m) => m[1]));
     expect(codes).toHaveLength(1);
     expect(page.url()).toContain(`/s/${codes[0]}`);
   });
