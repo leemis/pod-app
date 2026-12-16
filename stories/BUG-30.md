@@ -15,3 +15,4 @@ Any change to the stages themselves.
 | Make a song with a screen reader | works | "Reading your notes" is current and announced before "Finding the takeaways" |
 ## Notes
 The stream writes the first stage line only when the second starts; flush the first line at once.
+- Founder, 2026-12-16 (batch one stop): fix now. Flush the first stage line (reading) to the client as soon as the make starts, so the progress screen shows and announces "Reading your notes" as current before "Finding the takeaways" arrives.

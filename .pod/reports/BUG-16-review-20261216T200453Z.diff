@@ -1,0 +1,174 @@
+a0cc7f2 Test: Make your own sits in the song page's app bar (BUG-16)
+The song page draws Make your own in the page head; the mockup's song
+page puts it in the shared app bar. This test fails until it moves.
+
+Tests: BUG-16
+
+c64546a Fix: Make your own sits in the song page's app bar (BUG-16)
+The shared app bar in app/layout.tsx had no place for page-specific
+items, so the song page drew Make your own in its page head. The root
+layout now takes an @appbar slot: song pages fill it with a spacer and
+the Make your own link, as the mockup's song page shows (maker-song,
+teammate-song); every other page leaves it empty. The page-head button
+goes. app.css copies the mockup's .appbar .spacer and phone rules.
+
+c2d5085 Record the BUG-16 fix report
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+
+
+diff --git a/app/@appbar/default.tsx b/app/@appbar/default.tsx
+new file mode 100644
+index 0000000..6b1ab69
+--- /dev/null
++++ b/app/@appbar/default.tsx
+@@ -0,0 +1,4 @@
++// The app bar's right-hand side is empty except on a song page (docs/mockup.html, BUG-16).
++export default function AppbarDefault() {
++  return null;
++}
+diff --git a/app/@appbar/page.tsx b/app/@appbar/page.tsx
+new file mode 100644
+index 0000000..8b0c4d7
+--- /dev/null
++++ b/app/@appbar/page.tsx
+@@ -0,0 +1,5 @@
++// The make page's app bar has nothing on the right (docs/mockup.html#maker-make-empty). Without this
++// page a client navigation from a song page would keep the song page's Make your own link.
++export default function AppbarMakePage() {
++  return null;
++}
+diff --git a/app/@appbar/s/[code]/page.tsx b/app/@appbar/s/[code]/page.tsx
+new file mode 100644
+index 0000000..effeeb4
+--- /dev/null
++++ b/app/@appbar/s/[code]/page.tsx
+@@ -0,0 +1,12 @@
++import { SongMakeYourOwn } from "@/components/song-make-your-own";
++
++// On a song page Make your own is a text link at the end of the app bar
++// (docs/mockup.html#maker-song, #teammate-song; REQ-8, BUG-16).
++export default function AppbarSongPage() {
++  return (
++    <>
++      <span className="spacer" />
++      <SongMakeYourOwn />
++    </>
++  );
++}
+diff --git a/app/app.css b/app/app.css
+index e1612ac..cffbe51 100644
+--- a/app/app.css
++++ b/app/app.css
+@@ -2,6 +2,7 @@
+    Classes follow docs/mockup.html. */
+ 
+ .appbar { display: flex; align-items: center; gap: var(--space-3); min-height: var(--size-bar); padding: 0 var(--space-4); border-bottom: var(--divider); background: var(--color-surface); }
++.appbar .spacer { flex: 1; }
+ .brand { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--size-target); color: var(--color-ink); font-weight: var(--font-weight-bold); text-decoration: none; white-space: nowrap; }
+ .brand-mark { display: grid; place-items: center; width: var(--size-avatar); height: var(--size-avatar); border-radius: var(--radius-sm); background: var(--color-primary); color: var(--color-on-primary); }
+ 
+@@ -70,6 +71,8 @@ textarea.notes { min-height: 240px; resize: vertical; }
+ @media (max-width: 640px) {
+   .page { padding: var(--space-5) var(--space-4) var(--space-6); }
+   .appbar { padding: 0 var(--space-3); }
++  .appbar .btn { padding: 0 var(--space-3); }
++  .appbar .btn .icon { display: none; }
+   .genres { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+   /* On a phone the main action stays in thumb reach while the form scrolls. */
+   .btn-make { position: sticky; bottom: var(--space-3); z-index: 1; }
+diff --git a/app/layout.tsx b/app/layout.tsx
+index 9f376f8..5c9a08f 100644
+--- a/app/layout.tsx
++++ b/app/layout.tsx
+@@ -15,7 +15,7 @@ export const viewport: Viewport = {
+   initialScale: 1,
+ };
+ 
+-export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
++export default function RootLayout({ children, appbar }: Readonly<{ children: ReactNode; appbar: ReactNode }>) {
+   return (
+     <html lang="en">
+       <body>
+@@ -30,6 +30,7 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode
+             </span>
+             Notes to Song
+           </Link>
++          {appbar}
+         </header>
+         {children}
+       </body>
+diff --git a/app/s/[code]/page.tsx b/app/s/[code]/page.tsx
+index 43ec5ae..4f8d5bf 100644
+--- a/app/s/[code]/page.tsx
++++ b/app/s/[code]/page.tsx
+@@ -5,7 +5,6 @@ import { Suspense } from "react";
+ import { AudioPlayer } from "@/components/audio-player";
+ import { SongMadeAt } from "@/components/song-made-at";
+ import { SongLyrics } from "@/components/song-lyrics";
+-import { SongMakeYourOwn } from "@/components/song-make-your-own";
+ import { SongTakeaways } from "@/components/song-takeaways";
+ import { SongError } from "@/lib/shared/errors";
+ import { genreLabel, genreName } from "@/lib/shared/genres";
+@@ -36,12 +35,9 @@ async function Song({ params }: Props) {
+   return (
+     <>
+       <div className="page-head">
+-        <div className="row row-between">
+-          <div className="row">
+-            <span className="chip chip-accent">{genreLabel(song.genre, song.surprise)}</span>
+-            <SongMadeAt iso={song.madeAt} />
+-          </div>
+-          <SongMakeYourOwn />
++        <div className="row">
++          <span className="chip chip-accent">{genreLabel(song.genre, song.surprise)}</span>
++          <SongMadeAt iso={song.madeAt} />
+         </div>
+         <h1>A {genreName(song.genre)} song from the notes</h1>
+       </div>
+diff --git a/tests/e2e/song-appbar.spec.ts b/tests/e2e/song-appbar.spec.ts
+new file mode 100644
+index 0000000..012c283
+--- /dev/null
++++ b/tests/e2e/song-appbar.spec.ts
+@@ -0,0 +1,41 @@
++import { expect, test } from "@playwright/test";
++
++// BUG-16: on a song page Make your own is a text link in the shared app bar, as the mockup's
++// song page shows (docs/mockup.html#maker-song, #teammate-song), not a button in the page head.
++// Runs at 1280 and 390 (playwright.config.ts).
++
++const NOTES = [
++  "Q1 launch sync, Dec 14.",
++  "The beta launch moves to Feb 3 so QA can finish the payments fixes.",
++  "Priya owns the onboarding checklist and the first draft is due Friday.",
++  "Support gets a shared inbox before launch day.",
++].join("\n");
++
++test("Make your own sits in the app bar on the song page, and only there", async ({ page, request, baseURL }) => {
++  const res = await request.post("/api/songs", { headers: { origin: baseURL! }, data: { notes: NOTES, genre: "pop" } });
++  expect(res.status()).toBe(201);
++  const { code } = await res.json();
++
++  await page.goto(`/s/${code}`);
++  await expect(page.locator("ol.list > li.list-item").first()).toBeVisible();
++
++  const inBar = page.locator(".appbar").getByRole("link", { name: "Make your own" });
++  await expect(inBar).toBeVisible();
++  await expect(inBar).toHaveAttribute("href", "/");
++  await expect(page.locator(".page-head").getByRole("link", { name: "Make your own" })).toHaveCount(0);
++  await expect(page.getByRole("link", { name: "Make your own" })).toHaveCount(1);
++
++  const box = (await inBar.boundingBox())!;
++  expect(box.height).toBeGreaterThanOrEqual(44);
++  expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
++
++  // The link belongs to song pages: following it to the make page leaves the app bar without it.
++  await inBar.click();
++  await expect(page).toHaveURL(/\/$/);
++  await expect(page.locator(".appbar").getByRole("link", { name: "Make your own" })).toHaveCount(0);
++
++  // The not-found page keeps its own Make your own button and an app bar without one.
++  await page.goto("/s/doesnotexist");
++  await expect(page.getByRole("heading", { level: 1, name: "We can't find this song" })).toBeVisible();
++  await expect(page.locator(".appbar").getByRole("link", { name: "Make your own" })).toHaveCount(0);
++});
