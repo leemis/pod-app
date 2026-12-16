@@ -5,7 +5,6 @@ import { Suspense } from "react";
 import { AudioPlayer } from "@/components/audio-player";
 import { SongMadeAt } from "@/components/song-made-at";
 import { SongLyrics } from "@/components/song-lyrics";
-import { SongMakeYourOwn } from "@/components/song-make-your-own";
 import { SongTakeaways } from "@/components/song-takeaways";
 import { SongError } from "@/lib/shared/errors";
 import { genreLabel, genreName } from "@/lib/shared/genres";
@@ -36,12 +35,9 @@ async function Song({ params }: Props) {
   return (
     <>
       <div className="page-head">
-        <div className="row row-between">
-          <div className="row">
-            <span className="chip chip-accent">{genreLabel(song.genre, song.surprise)}</span>
-            <SongMadeAt iso={song.madeAt} />
-          </div>
-          <SongMakeYourOwn />
+        <div className="row">
+          <span className="chip chip-accent">{genreLabel(song.genre, song.surprise)}</span>
+          <SongMadeAt iso={song.madeAt} />
         </div>
         <h1>A {genreName(song.genre)} song from the notes</h1>
       </div>

@@ -15,7 +15,7 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
-export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
+export default function RootLayout({ children, appbar }: Readonly<{ children: ReactNode; appbar: ReactNode }>) {
   return (
     <html lang="en">
       <body>
@@ -30,6 +30,7 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
             </span>
             Notes to Song
           </Link>
+          {appbar}
         </header>
         {children}
       </body>
