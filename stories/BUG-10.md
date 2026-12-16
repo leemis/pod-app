@@ -15,3 +15,4 @@ Anything beyond this one correction.
 | After the fix | works | STR-2 and STR-4 deliver them, or STR-0's text is corrected |
 ## Notes
 Set aside by review; no action until STR-2.
+- 2026-12-16: the batch review of batch one confirms STR-2 and STR-4 delivered these. Close at the founder's merge.
