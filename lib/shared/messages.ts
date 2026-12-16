@@ -16,6 +16,9 @@ export const MESSAGES = {
   // REQ-11 AC4, split into the page's heading and its line, as in the mockup
   notFoundTitle: "We can't find this song",
   notFoundBody: "The link may be mistyped, or the song is no longer available.",
+  // REQ-11 AC5
+  audioFailed: "The song didn't load.",
+  tryAgain: "Try again",
 } as const;
 
 export function notesMessage(problem: NotesProblem): string {

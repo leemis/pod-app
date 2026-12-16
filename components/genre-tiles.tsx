@@ -3,7 +3,8 @@
 import { GENRES, type GenreId } from "@/lib/shared/genres";
 import { Icon, type IconName } from "./icon";
 
-const ICONS: Record<GenreId, IconName> = {
+/** Each genre's icon: on its tile, and as the song art on the song page. */
+export const GENRE_ICONS: Record<GenreId, IconName> = {
   country: "hat",
   pop: "sparkle",
   metal: "bolt",
@@ -38,7 +39,7 @@ export function GenreTiles({ name, value, onChange, error }: Props) {
               onChange={() => onChange(genre.id)}
             />
             <span className="genre-icon">
-              <Icon name={ICONS[genre.id]} />
+              <Icon name={GENRE_ICONS[genre.id]} />
             </span>
             {genre.name}
           </label>

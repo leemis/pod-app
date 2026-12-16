@@ -1,5 +1,6 @@
 // Sample data for local work. Run with `npm run seed`; refuses to run on Vercel.
 // Each later story extends it so a person can walk that story's journey.
+import { readFile } from "node:fs/promises";
 import { isOnVercel } from "@/lib/config";
 import { lyricsToText } from "@/lib/shared/lyrics";
 
@@ -15,8 +16,16 @@ async function main(): Promise<number> {
   const { closePool } = await import("@/lib/db/client");
   const { insertSongs } = await import("@/lib/db/songs");
   const { log } = await import("@/lib/log");
+  const { getAudioStore } = await import("@/lib/services");
+  const { FAKE_TRACK_PATH } = await import("@/lib/services/music");
 
   try {
+    // STR-4: every sample song plays the fixture MP3 (62 seconds of silence), kept in the audio
+    // store: .tmp/audio/ locally.
+    const fixture = new Uint8Array(await readFile(FAKE_TRACK_PATH));
+    const store = getAudioStore();
+    const audio = (code: string) => store.put(`${code}.mp3`, fixture);
+
     await insertSongs([
       {
         code: "sample0001",
@@ -28,7 +37,7 @@ async function main(): Promise<number> {
           "Every setting lives in one place.",
         ],
         lyrics: "Verse\nShip it small and ship it right\n\nChorus\nTests first, then the code tonight",
-        audioUrl: "/api/dev/audio/sample0001.mp3",
+        audioUrl: await audio("sample0001"),
         makerId: SAMPLE_MAKER,
       },
       {
@@ -37,11 +46,11 @@ async function main(): Promise<number> {
         surprise: true,
         takeaways: ["Songs last 90 days.", "Only the maker can delete a song.", "Notes are never stored."],
         lyrics: "Verse\nNinety days and then it's gone\n\nChorus\nOnly the maker sings along",
-        audioUrl: "/api/dev/audio/sample0002.mp3",
+        audioUrl: await audio("sample0002"),
         makerId: SAMPLE_MAKER,
       },
       // STR-2 and STR-3: two songs to walk the song page and its lyrics, at /s/launchsync and
-      // /s/surprise01. Audio stays empty until STR-4.
+      // /s/surprise01.
       {
         code: "launchsync",
         genre: "country",
@@ -74,7 +83,7 @@ async function main(): Promise<number> {
           },
           { label: "Outro", lines: ["February third — y'all, write it down."] },
         ]),
-        audioUrl: "",
+        audioUrl: await audio("launchsync"),
         makerId: SAMPLE_MAKER,
       },
       {
@@ -100,7 +109,7 @@ async function main(): Promise<number> {
             lines: ["Bank runs! Two weeks to write!", "The essay's due, we fight tonight!"],
           },
         ]),
-        audioUrl: "",
+        audioUrl: await audio("surprise01"),
         makerId: SAMPLE_MAKER,
       },
     ]);

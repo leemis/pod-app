@@ -18,6 +18,8 @@ const STATUS: Record<ErrorCode, number> = {
   text_model_failed: 500,
   lyrics_invalid: 500,
   lyrics_unclean: 500,
+  music_failed: 500,
+  audio_upload_failed: 500,
   not_found: 404,
 };
 

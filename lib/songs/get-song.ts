@@ -1,5 +1,6 @@
 import "server-only";
 import { findLiveSong } from "@/lib/db/songs";
+import { readLocalAudio } from "@/lib/services";
 import { SongError } from "@/lib/shared/errors";
 import { isNamedGenreId, type NamedGenreId } from "@/lib/shared/genres";
 import { lyricsFromText, type LyricPart } from "@/lib/shared/lyrics";
@@ -18,6 +19,8 @@ export type SongView = {
   takeaways: string[];
   /** The lyrics in labelled parts (REQ-5 AC3); absent for a song stored without lyrics. */
   lyrics?: LyricPart[];
+  /** The MP3's address; absent for a song stored without audio, which the player shows as not loaded. */
+  audioUrl?: string;
   isMaker: boolean;
 };
 
@@ -41,6 +44,17 @@ export async function getSong(code: string, visitorId: string | null): Promise<S
     madeAt: song.createdAt.toISOString(),
     takeaways: song.takeaways,
     ...(lyrics.length > 0 ? { lyrics } : {}),
+    ...(song.audioUrl ? { audioUrl: song.audioUrl } : {}),
     isMaker: isMaker(visitorId, song.makerId),
   };
+}
+
+/**
+ * A locally stored MP3, for app/api/dev/audio/[name]/route.ts. Throws not_found when the audio
+ * store is Blob, the name is not a plain .mp3 file name, or there is no such file.
+ */
+export async function getLocalAudio(name: string): Promise<Uint8Array> {
+  const audio = await readLocalAudio(name);
+  if (!audio) throw new SongError("not_found");
+  return audio;
 }

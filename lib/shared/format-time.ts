@@ -9,3 +9,9 @@ export function formatMadeAt(when: Date, timeZone?: string): string {
   // Built from parts so the space before AM/PM is a plain space on every engine.
   return `${date.format(when)} at ${part("hour")}:${part("minute")} ${part("dayPeriod").toUpperCase()}`;
 }
+
+/** A playing time as m:ss, like "0:24" or "1:02" (REQ-8 AC4). Unknown or negative times are "0:00". */
+export function formatClock(seconds: number): string {
+  const whole = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0;
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+}

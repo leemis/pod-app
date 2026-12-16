@@ -46,6 +46,13 @@ const PATHS = {
       <path d="M4 4l5 5" />
     </>
   ),
+  play: <path d="M8 5v14l11-7z" />,
+  pause: (
+    <>
+      <path d="M8 5v14" />
+      <path d="M16 5v14" />
+    </>
+  ),
   alert: (
     <>
       <circle cx="12" cy="12" r="9" />
@@ -57,9 +64,10 @@ const PATHS = {
 
 export type IconName = keyof typeof PATHS;
 
-export function Icon({ name, small = false }: { name: IconName; small?: boolean }) {
+export function Icon({ name, small = false, fill = false }: { name: IconName; small?: boolean; fill?: boolean }) {
+  const className = ["icon", small && "icon-sm", fill && "icon-fill"].filter(Boolean).join(" ");
   return (
-    <svg className={small ? "icon icon-sm" : "icon"} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    <svg className={className} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
       {PATHS[name]}
     </svg>
   );

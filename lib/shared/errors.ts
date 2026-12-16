@@ -19,6 +19,9 @@ export const ERROR_CODES = [
   // The lyrics (REQ-5): the reply broke the rules, or both attempts failed the clean check
   "lyrics_invalid",
   "lyrics_unclean",
+  // The track (REQ-6): the music service failed, or storing the MP3 failed
+  "music_failed",
+  "audio_upload_failed",
   // Song links (REQ-11 AC4)
   "not_found",
 ] as const;

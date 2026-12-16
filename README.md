@@ -25,6 +25,8 @@ npm run dev                     # http://localhost:3000
 
 The seed adds two song pages to walk: `/s/launchsync` (Country) and `/s/surprise01` (Surprise Me: Metal). With `OUTSIDE_SERVICES=fake`, a new song's takeaways are the first sentences of your notes; notes containing `[fake-takeaways:2]` show the "no clear takeaways" message. Both seed songs have lyrics; a database seeded before lyrics existed keeps its empty ones, so start from a fresh database to see them. A new song's fake lyrics sing your takeaways in a Verse and a Chorus; notes that start with `[fake-lyrics:swear-always]` show the failure message, and `[fake-lyrics:16]` gives exactly 16 lines.
 
+The fake music service returns `tests/fixtures/song.mp3`, 62 seconds of silence, so every song page has a working player (play/pause, seek, `0:00 / 1:02`). Without `BLOB_STORE_ID` the MP3s are kept in `.tmp/audio/` and served from `/api/dev/audio/<name>`, which answers 404 when a Blob store is connected. Seed songs get the same MP3; a database seeded before STR-4 keeps songs with no audio, which show "The song didn't load.", so start from a fresh database. Notes that start with `[fake-music:fail]` make the fake music service fail, and no song is saved. On Vercel the MP3 goes to Blob with a 91-day expiry (`ttlDays: 91`).
+
 | Setting | Needed |
 | --- | --- |
 | `ANTHROPIC_API_KEY`, `ELEVENLABS_API_KEY` | always, unless `OUTSIDE_SERVICES=fake` |
