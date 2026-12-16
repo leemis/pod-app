@@ -1,0 +1,17 @@
+# BUG-30: First progress stage is never shown as current
+Severity: low
+Category: prd
+Requirements: REQ-7
+Visible: yes
+Product: no
+Files: components/make-form.tsx, components/progress-screen.tsx, app/api/songs/route.ts
+## What
+Make any song. Expected: "Reading your notes" is shown and announced as the current stage. Actual: the reading and takeaways stage lines arrive together, so the first stage is never current or announced.
+Found by QA of STR-5 round 1 (.pod/reports/STR-5-qa-20261216T152620Z.md).
+## Out of scope
+Any change to the stages themselves.
+## Test matrix
+| Case | Kind | Expected |
+| Make a song with a screen reader | works | "Reading your notes" is current and announced before "Finding the takeaways" |
+## Notes
+The stream writes the first stage line only when the second starts; flush the first line at once.

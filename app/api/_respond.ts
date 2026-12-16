@@ -21,14 +21,24 @@ const STATUS: Record<ErrorCode, number> = {
   music_failed: 500,
   audio_upload_failed: 500,
   not_found: 404,
+  // Nobody reads it: the maker has gone. 499 is the usual "client closed the request".
+  abandoned: 499,
 };
 
-export function respondError(error: unknown): Response {
-  if (error instanceof SongError) {
-    return Response.json({ error: { code: error.code } }, { status: STATUS[error.code] });
-  }
+function errorCode(error: unknown): ErrorCode {
+  if (error instanceof SongError) return error.code;
   log.error("unexpected_error", { code: "internal" });
-  return Response.json({ error: { code: "internal" } }, { status: 500 });
+  return "internal";
+}
+
+export function respondError(error: unknown): Response {
+  const code = errorCode(error);
+  return Response.json({ error: { code } }, { status: STATUS[code] });
+}
+
+/** The last line of a make's stream when it fails: { error: { code } }, like the JSON reply. */
+export function errorEvent(error: unknown): { error: { code: ErrorCode } } {
+  return { error: { code: errorCode(error) } };
 }
 
 /**

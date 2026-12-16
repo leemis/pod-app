@@ -8,6 +8,7 @@ import { SongError } from "@/lib/shared/errors";
 import { NAMED_GENRES, isGenreId, type GenreId, type NamedGenreId } from "@/lib/shared/genres";
 import { checkNotes } from "@/lib/shared/notes";
 import { lyricsToText, type LyricPart } from "@/lib/shared/lyrics";
+import type { StageId } from "@/lib/shared/stream-events";
 import { newLinkCode } from "./link-code";
 import { writeLyrics } from "./lyrics";
 import { findTakeaways } from "./takeaways";
@@ -69,19 +70,45 @@ async function storeTrack(audio: Uint8Array): Promise<string> {
   }
 }
 
-export async function makeSong({ notes, genre, visitorId }: MakeInput): Promise<{ code: string }> {
+/**
+ * onStage hears each stage as it starts (REQ-7 AC1). signal is aborted when the maker leaves:
+ * the make stops at the next stage and no song is saved (PRD Assumptions).
+ */
+export type MakeProgress = { onStage?: (stage: StageId) => void; signal?: AbortSignal };
+
+export async function makeSong(
+  { notes, genre, visitorId }: MakeInput,
+  { onStage, signal }: MakeProgress = {},
+): Promise<{ code: string }> {
   const started = Date.now();
+  const stillWanted = () => {
+    if (!signal?.aborted) return;
+    log.info("song_abandoned", { ms: Date.now() - started });
+    throw new SongError("abandoned");
+  };
+  const begin = (stage: StageId) => {
+    stillWanted();
+    onStage?.(stage);
+  };
+
+  begin("reading");
   const problem = checkNotes(notes);
   if (problem) throw new SongError(problem.code);
   if (!isGenreId(genre)) throw new SongError("genre_invalid");
 
   const sung = pickGenre(genre);
+  begin("takeaways");
   const takeaways = await findTakeaways(notes);
+  begin("lyrics");
   const parts = await writeLyrics(takeaways, sung.genre);
-  const audioUrl = await storeTrack(await recordTrack(parts, sung.genre));
+  begin("recording");
+  const audio = await recordTrack(parts, sung.genre);
+  stillWanted();
+  const audioUrl = await storeTrack(audio);
   const lyrics = lyricsToText(parts);
 
   for (let attempt = 0; attempt < CODE_ATTEMPTS; attempt++) {
+    stillWanted();
     const code = newLinkCode();
     const saved = await insertSong({
       code,
@@ -93,7 +120,8 @@ export async function makeSong({ notes, genre, visitorId }: MakeInput): Promise<
       makerId: visitorId,
     });
     if (saved) {
-      log.info("song_made", { song: code, ms: Date.now() - started });
+      // Measures REQ-7 AC5 (95% within 2 minutes) in production.
+      log.info("song_ready", { song: code, ms: Date.now() - started });
       return { code };
     }
   }
