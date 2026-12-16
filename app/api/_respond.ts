@@ -7,6 +7,16 @@ import { SongError, type ErrorCode } from "@/lib/shared/errors";
 const STATUS: Record<ErrorCode, number> = {
   internal: 500,
   db_unavailable: 503,
+  bad_request: 400,
+  forbidden_origin: 403,
+  notes_empty: 400,
+  notes_too_short: 400,
+  notes_too_long: 400,
+  genre_invalid: 400,
+  no_takeaways: 400,
+  takeaways_invalid: 500,
+  text_model_failed: 500,
+  not_found: 404,
 };
 
 export function respondError(error: unknown): Response {
@@ -15,4 +25,22 @@ export function respondError(error: unknown): Response {
   }
   log.error("unexpected_error", { code: "internal" });
   return Response.json({ error: { code: "internal" } }, { status: 500 });
+}
+
+/**
+ * Rule 21: a POST or DELETE whose Origin header is missing, or names a host other than the
+ * request's own, is refused before any other work. The same comparison Next.js makes for
+ * Server Actions: Origin's host against X-Forwarded-Host, else Host.
+ */
+export function refuseCrossSite(request: Request): Response | null {
+  const origin = request.headers.get("origin");
+  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  let originHost: string | null = null;
+  try {
+    originHost = origin ? new URL(origin).host : null;
+  } catch {
+    log.info("request_refused", { code: "forbidden_origin" });
+  }
+  if (originHost && host && originHost === host) return null;
+  return respondError(new SongError("forbidden_origin"));
 }

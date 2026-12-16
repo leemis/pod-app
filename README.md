@@ -23,6 +23,8 @@ npm run seed                    # sample songs; refuses to run when VERCEL or VE
 npm run dev                     # http://localhost:3000
 ```
 
+The seed adds two song pages to walk: `/s/launchsync` (Country) and `/s/surprise01` (Surprise Me: Metal). With `OUTSIDE_SERVICES=fake`, a new song's takeaways are the first sentences of your notes; notes containing `[fake-takeaways:2]` show the "no clear takeaways" message.
+
 | Setting | Needed |
 | --- | --- |
 | `ANTHROPIC_API_KEY`, `ELEVENLABS_API_KEY` | always, unless `OUTSIDE_SERVICES=fake` |

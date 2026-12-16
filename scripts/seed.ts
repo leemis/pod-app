@@ -39,6 +39,36 @@ async function main(): Promise<number> {
         audioUrl: "/api/dev/audio/sample0002.mp3",
         makerId: SAMPLE_MAKER,
       },
+      // STR-2: two songs to walk the song page, at /s/launchsync and /s/surprise01.
+      // Lyrics and audio stay empty until STR-3 and STR-4.
+      {
+        code: "launchsync",
+        genre: "country",
+        surprise: false,
+        takeaways: [
+          "The beta launch moves to Feb 3 so QA can finish the payments fixes.",
+          "Priya owns the onboarding checklist; the first draft is due Friday.",
+          "Support gets a shared inbox before launch day.",
+          "Dark mode is cut from this release.",
+          "Next sync is Tuesday at 10:00 AM.",
+        ],
+        lyrics: "",
+        audioUrl: "",
+        makerId: SAMPLE_MAKER,
+      },
+      {
+        code: "surprise01",
+        genre: "metal",
+        surprise: true,
+        takeaways: [
+          "The lecture covers three causes of the 1929 crash.",
+          "Margin buying made losses spread fast.",
+          "The essay on bank runs is due in two weeks.",
+        ],
+        lyrics: "",
+        audioUrl: "",
+        makerId: SAMPLE_MAKER,
+      },
     ]);
     log.info("seed_done");
     return 0;

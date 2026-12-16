@@ -1,9 +1,9 @@
 import "server-only";
 import { getConfig } from "@/lib/config";
+import { claudeTextModel, fakeTextModel, type TextModel } from "./text-model";
 
 // Picks the real or fake outside services from config. OUTSIDE_SERVICES=fake is refused in
-// production by lib/config.ts. Each service's code (text-model.ts, music.ts, audio-store.ts)
-// arrives with the first story that uses it, and is chosen here by these kinds.
+// production by lib/config.ts. Music and the audio store arrive with STR-4 and are chosen here too.
 
 export type ServiceKinds = {
   textModel: "claude" | "fake";
@@ -20,4 +20,11 @@ export function serviceKinds(): ServiceKinds {
     music: fake ? "fake" : "eleven-music",
     audioStore: config.blobStoreId ? "blob" : "local",
   };
+}
+
+export function getTextModel(): TextModel {
+  const config = getConfig();
+  if (config.outsideServices === "fake") return fakeTextModel;
+  // lib/config.ts refuses to load without the key unless the services are fake.
+  return claudeTextModel(config.anthropicApiKey as string);
 }
