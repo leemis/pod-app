@@ -11,3 +11,4 @@ useDefault = true
 description = "STR-0 CRON_SECRET test fixture (founder-approved)"
 regexTarget = "secret"
 regexes = ['''^0123456789abcdef$''']
+# throwaway proof line, never merged
