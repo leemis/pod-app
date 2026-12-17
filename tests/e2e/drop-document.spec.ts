@@ -240,9 +240,9 @@ test("making from a file sends only the notes text and genre: no multipart, no f
 });
 
 test("the drop area by keyboard and touch: Choose file reachable and 44 px", async ({ page }, testInfo) => {
-  // Keyboard: Tab from the notes reaches Choose file, and Enter opens the file picker.
+  // Keyboard: Choose file is the tab stop just before the notes, and Enter opens the file picker.
   await notes(page).focus();
-  await page.keyboard.press("Tab");
+  await page.keyboard.press("Shift+Tab");
   await expect(chooseFile(page)).toBeFocused();
   const byKey = page.waitForEvent("filechooser");
   await page.keyboard.press("Enter");
