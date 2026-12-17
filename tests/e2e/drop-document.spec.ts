@@ -70,6 +70,9 @@ async function expectRefused(page: Page, message: string) {
 }
 
 test.beforeEach(async ({ page }) => {
+  // Turns on Playwright's file-chooser interception before any press, so a picker opened by a key
+  // press right after waitForEvent is never missed.
+  page.on("filechooser", () => {});
   await page.goto("/");
   await expect(dropArea(page)).toContainText("Drop a document");
 });
