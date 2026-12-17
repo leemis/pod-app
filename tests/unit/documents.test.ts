@@ -9,7 +9,7 @@ import { MESSAGES } from "../../lib/shared/messages";
 // and #maker-file-error. The messages are word for word from docs/prd.md REQ-2 AC4–AC6 (rule 28).
 
 const fixture = (name: string) => readFileSync(new URL(`../fixtures/${name}`, import.meta.url));
-const file = (name: string, content: BlobPart[] | Uint8Array) =>
+const file = (name: string, content: BlobPart[] | Uint8Array<ArrayBuffer>) =>
   new File(content instanceof Uint8Array ? [content] : content, name);
 
 describe("document messages (REQ-2 AC4–AC6)", () => {

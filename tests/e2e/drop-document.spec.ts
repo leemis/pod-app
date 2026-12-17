@@ -171,7 +171,7 @@ test("while a file is read: 'Reading {name}…' and Make my song disabled", asyn
     const stream = Blob.prototype.stream;
     Blob.prototype.stream = function (this: Blob) {
       const reader = stream.call(this).getReader();
-      return new ReadableStream<Uint8Array>({
+      return new ReadableStream<Uint8Array<ArrayBuffer>>({
         async pull(controller) {
           await gate;
           const chunk = await reader.read();
