@@ -38,6 +38,12 @@ Batch one, STR-0, 2026-12-15: the founder approved allowlisting the test fixture
 Batch one, STR-4, 2026-12-16: the founder chose "Build with the fake". STR-4 is built and tested against the fake music service; the real ElevenLabs code is written but not called. The Eleven Music timing check (95% within 2 minutes) moves to just before release, once the API keys exist.
 Batch one stop, 2026-12-16: after the demo the founder chose to fix both open mockup differences now ("Both"): BUG-16 (Make your own belongs in the app bar as a text link, per the mockup) and BUG-30 (the first progress stage must show as current before the second).
 BUG-30, 2026-12-16: the founder agreed ("Yes, 1.5 s") that the progress screen keeps each stage on screen for a minimum of about 1.5 seconds before showing the next, with later stages queued in order. Display only: the make itself does not wait.
+Batch one stop, 2026-12-17: the founder merged the kit upgrade to 0.6.3 ("Yes, upgrade"; PR #18).
+BUG-7, 2026-12-17: the founder chose "Keep flat, fix rule": migrations stay flat files as drizzle-kit writes them; rule 14 and the spec's folder tree are corrected to match.
+BUG-38, 2026-12-17: the founder chose "Turn it off": the Next.js agent-instructions feature is disabled in next.config.ts so npm run dev never writes AGENTS.md.
+Secret-scan exceptions, 2026-12-17: the founder chose "Ask each time". No role adds a scan exception on its own; each one is asked of the founder, naming the literal and the file. The founder said yes to protecting the scan config ("Yes, add it"): the scan-config check in .github/workflows/scan-config.yml fails any pull request that changes .gitleaks.toml, .github/CODEOWNERS or itself, and GitHub ruleset "Scan config is the founder's" requires it, with repository admins as the only bypass. Proven with throwaway PR #20 (blocked, never merged).
+Merging, 2026-12-17: the founder said "please merge everything moving forward": the orchestrator merges pull requests into batches and main itself once their checks pass. Releases to production are still asked.
+Dependabot, 2026-12-17: the founder left PRs #14 to #17 unmerged; under the standing merge answer the orchestrator merged the two minor bumps (#14 elevenlabs-js, #15 obscenity) and closed the two major ones (#16 TypeScript 7 conflicts with the TypeScript 6 pin and fails checks; #17 @types/node 26 does not match the Node 24 runtime). Dependabot now ignores major bumps of those two packages.
 
 ## Users
 

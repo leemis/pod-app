@@ -14,4 +14,4 @@ Any other Next.js setting.
 | Case | Kind | Expected |
 | Run npm run dev on a clean tree | works | git status stays clean |
 ## Notes
-Options: turn the Next.js agent-instructions feature off in next.config.ts, or point it at a file that is not a kit path. The founder picks.
+Founder picked 2026-12-17: turn the feature off in next.config.ts ("Turn it off").
