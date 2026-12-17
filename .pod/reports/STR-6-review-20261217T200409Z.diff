@@ -1,0 +1,496 @@
+373123a Add STR-6 tests: make failures keep the notes and offer Try again
+Tests: STR-6
+
+0abecb6 Keep the notes on a failed make and offer Try again (STR-6)
+A server error shows the REQ-11 AC2 message; no answer, offline or a
+dropped stream shows the AC1 message. Both carry Try again, which sends
+the same notes and genre. Focus moves to the message.
+
+
+diff --git a/README.md b/README.md
+index b071f68..d4bb907 100644
+--- a/README.md
++++ b/README.md
+@@ -27,7 +27,7 @@ The seed adds two song pages to walk: `/s/launchsync` (Country) and `/s/surprise
+ 
+ The fake music service returns `tests/fixtures/song.mp3`, 62 seconds of silence, so every song page has a working player (play/pause, seek, `0:00 / 1:02`). Without `BLOB_STORE_ID` the MP3s are kept in `.tmp/audio/` and served from `/api/dev/audio/<name>`, which answers 404 when a Blob store is connected. Seed songs get the same MP3; a database seeded before STR-4 keeps songs with no audio, which show "The song didn't load.", so start from a fresh database. Notes that start with `[fake-music:fail]` make the fake music service fail, and no song is saved. On Vercel the MP3 goes to Blob with a 91-day expiry (`ttlDays: 91`).
+ 
+-After **Make my song** the progress screen shows the four stages as the server reports them. `POST /api/songs` sent with `Accept: application/x-ndjson` (as the make page does) streams one JSON line per stage (`{"stage":"reading"}`, `takeaways`, `lyrics`, `recording`), then `{"code":"…"}` or `{"error":{"code":"…"}}`; without that header it answers `201 {"code":"…"}` as before. With the fakes the stages pass in well under a second; notes starting with `[fake-music:fail]` show the screen closing back to the form. If the maker closes the tab before the song is ready, no song is saved (`song_abandoned` in the log). Each saved song logs `song_ready` with its milliseconds, for the 2-minute target (REQ-7 AC5).
++After **Make my song** the progress screen shows the four stages as the server reports them. `POST /api/songs` sent with `Accept: application/x-ndjson` (as the make page does) streams one JSON line per stage (`{"stage":"reading"}`, `takeaways`, `lyrics`, `recording`), then `{"code":"…"}` or `{"error":{"code":"…"}}`; without that header it answers `201 {"code":"…"}` as before. With the fakes the stages pass in well under a second; notes starting with `[fake-music:fail]` bring the form back with the notes and genre as they were, "We couldn't make your song this time…" and **Try again**. To see "We can't reach the server…", go offline (browser devtools, Network → Offline) and press **Make my song**; go back online and **Try again** sends the same notes and genre. If the maker closes the tab before the song is ready, no song is saved (`song_abandoned` in the log). Each saved song logs `song_ready` with its milliseconds, for the 2-minute target (REQ-7 AC5).
+ 
+ | Setting | Needed |
+ | --- | --- |
+diff --git a/components/icon.tsx b/components/icon.tsx
+index 19f6b07..6f6420e 100644
+--- a/components/icon.tsx
++++ b/components/icon.tsx
+@@ -62,6 +62,16 @@ const PATHS = {
+       <path d="M12 16.5v.01" />
+     </>
+   ),
++  offline: (
++    <>
++      <path d="M3 3l18 18" />
++      <path d="M8.5 16.5a5 5 0 0 1 7 0" />
++      <path d="M5 12.9a10 10 0 0 1 5.2-2.8" />
++      <path d="M19 12.9a10 10 0 0 0-2.1-1.6" />
++      <path d="M2 8.8a15 15 0 0 1 4.2-2.7" />
++      <path d="M12 20h.01" />
++    </>
++  ),
+ } satisfies Record<string, ReactNode>;
+ 
+ export type IconName = keyof typeof PATHS;
+diff --git a/components/make-form.tsx b/components/make-form.tsx
+index af38598..5de45d9 100644
+--- a/components/make-form.tsx
++++ b/components/make-form.tsx
+@@ -3,8 +3,8 @@
+ // The make form: notes box, live counter and genre tiles. Pressing Make my song checks the form
+ // in the browser (REQ-1, REQ-3), then sends the notes and genre to POST /api/songs. While the
+ // server streams the stages, the progress screen takes the form's place (REQ-7, STR-5); the song
+-// page opens on the last line. A failure brings the form back as it was. The server-error and
+-// offline messages arrive in STR-6.
++// page opens on the last line. A failure brings the form back as it was, with the REQ-11 message
++// and Try again, which sends the notes and genre again (STR-6).
+ import { useRouter } from "next/navigation";
+ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+ 
+@@ -20,6 +20,23 @@ import { ProgressScreen } from "./progress-screen";
+ /** How long each stage stays current on the progress screen, at least (BUG-30). */
+ const STAGE_HOLD_MS = 1500;
+ 
++/** What the form shows above the notes after a failed make. */
++type Alert = { text: string; icon: "alert" | "offline"; retry: boolean };
++
++/**
++ * The message for a failed make (REQ-11): no code means the server never answered, or the
++ * connection dropped before the last line (AC1); any other code is a server error (AC2).
++ */
++function failureAlert(code: string | null): Alert {
++  if (code === null) return { text: MESSAGES.offline, icon: "offline", retry: true };
++  if (code === "no_takeaways") return { text: MESSAGES.noTakeaways, icon: "alert", retry: false };
++  return { text: MESSAGES.makeFailed, icon: "alert", retry: true };
++}
++
++/**
++ * Sends the make. A network failure, or a stream that stops before its last line, is { error: null }.
++ * A reply the server sent that is neither a song nor an error code counts as a server error.
++ */
+ async function send(notes: string, genre: GenreId, onStage: (stage: StageId) => void): Promise<MakeOutcome> {
+   try {
+     const res = await fetch("/api/songs", {
+@@ -30,11 +47,11 @@ async function send(notes: string, genre: GenreId, onStage: (stage: StageId) =>
+     if (res.ok && res.body && (res.headers.get("content-type") ?? "").startsWith(STREAM_TYPE)) {
+       return await readMakeStream(res.body, onStage);
+     }
+-    const body: unknown = await res.json();
++    const body: unknown = await res.json().catch(() => undefined);
+     const made = MadeReply.safeParse(body);
+     if (res.ok && made.success) return { code: made.data.code };
+     const failed = ErrorReply.safeParse(body);
+-    return { error: failed.success ? failed.data.error.code : null };
++    return { error: failed.success ? failed.data.error.code : "internal" };
+   } catch {
+     return { error: null };
+   }
+@@ -51,13 +68,15 @@ export function MakeForm() {
+   const [genre, setGenre] = useState<GenreId | null>(null);
+   const [notesError, setNotesError] = useState<string | null>(null);
+   const [genreError, setGenreError] = useState<string | null>(null);
+-  const [alert, setAlert] = useState<string | null>(null);
++  const [alert, setAlert] = useState<Alert | null>(null);
+   const [busy, setBusy] = useState(false);
+   // The progress screen: the genre being made and the index of the stage under way.
+   const [making, setMaking] = useState<{ genre: GenreId; current: number } | null>(null);
+   const sending = useRef(false);
+   const notesRef = useRef<HTMLTextAreaElement>(null);
+   const buttonRef = useRef<HTMLButtonElement>(null);
++  const formRef = useRef<HTMLFormElement>(null);
++  const alertRef = useRef<HTMLDivElement>(null);
+   const refocus = useRef(false);
+   // Stage lines can arrive together, so each stage stays current for STAGE_HOLD_MS before the next
+   // shows (BUG-30). Stages wait their turn in `shown`; a new make or a failure bumps `round`, which
+@@ -65,12 +84,14 @@ export function MakeForm() {
+   const shown = useRef<Promise<void>>(Promise.resolve());
+   const round = useRef(0);
+ 
+-  // When a failed make brings the form back, focus returns to the make button.
++  // When a failed make brings the form back, focus moves to its message (REQ-12), or to the make
++  // button when there is none.
+   useEffect(() => {
+     if (making || !refocus.current) return;
+     refocus.current = false;
+-    buttonRef.current?.focus();
+-  }, [making]);
++    (alertRef.current ?? buttonRef.current)?.focus();
++    // A make that fails before any stage never shows the progress screen, so the alert also triggers this.
++  }, [making, alert]);
+ 
+   // If Next.js keeps this page while the song page shows, coming back shows the form, not the
+   // finished progress screen.
+@@ -126,7 +147,7 @@ export function MakeForm() {
+     round.current += 1;
+     refocus.current = true;
+     setMaking(null);
+-    if (outcome.error === "no_takeaways") setAlert(MESSAGES.noTakeaways);
++    setAlert(failureAlert(outcome.error));
+     sending.current = false;
+     setBusy(false);
+   }
+@@ -134,11 +155,17 @@ export function MakeForm() {
+   if (making) return <ProgressScreen genre={making.genre} current={making.current} />;
+ 
+   return (
+-    <form className="make-form" noValidate onSubmit={submit}>
++    <form ref={formRef} className="make-form" noValidate onSubmit={submit}>
+       {alert ? (
+-        <div className="alert" role="alert">
+-          <Icon name="alert" />
+-          <span className="alert-text">{alert}</span>
++        <div ref={alertRef} className="alert" role="alert" tabIndex={-1}>
++          <Icon name={alert.icon} />
++          <span className="alert-text">{alert.text}</span>
++          {alert.retry ? (
++            // Try again sends the notes and genre again, through the same checks as Make my song.
++            <button className="btn btn-secondary" type="button" onClick={() => formRef.current?.requestSubmit()}>
++              {MESSAGES.tryAgain}
++            </button>
++          ) : null}
+         </div>
+       ) : null}
+       <div className="field">
+diff --git a/lib/shared/messages.ts b/lib/shared/messages.ts
+index ad9e495..451fa88 100644
+--- a/lib/shared/messages.ts
++++ b/lib/shared/messages.ts
+@@ -13,6 +13,10 @@ export const MESSAGES = {
+   genreMissing: "Pick a genre for your song.",
+   // REQ-4 AC5
+   noTakeaways: "We couldn't find clear takeaways in this text. Try notes with a few decisions or action items.",
++  // REQ-11 AC2: the server answered with an error
++  makeFailed: "We couldn't make your song this time. Your notes are still here — try again.",
++  // REQ-11 AC1: no answer, or the device is offline
++  offline: "We can't reach the server. Check your connection and try again.",
+   // REQ-11 AC4, split into the page's heading and its line, as in the mockup
+   notFoundTitle: "We can't find this song",
+   notFoundBody: "The link may be mistyped, or the song is no longer available.",
+diff --git a/tests/api/make-failures.test.ts b/tests/api/make-failures.test.ts
+new file mode 100644
+index 0000000..fa09071
+--- /dev/null
++++ b/tests/api/make-failures.test.ts
+@@ -0,0 +1,68 @@
++import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
++import { closePool } from "@/lib/db/client";
++
++// STR-6: a failed make answers { error: { code } } and nothing else: no stack trace and no
++// provider message (REQ-11, rule 27). The fake music service fails on [fake-music:fail].
++
++const SITE = "http://localhost:3000";
++const NOTES = [
++  "[fake-music:fail] Q1 launch sync, Dec 14.",
++  "The beta launch moves to Feb 3 so QA can finish the payments fixes.",
++  "Priya owns the onboarding checklist and the first draft is due Friday.",
++  "Support gets a shared inbox before launch day.",
++  "Next sync is Tuesday at 10 AM.",
++].join(" ");
++
++// Words that would show a leak: the fake's own error text, an Error name, or a stack frame.
++const LEAK = /fake music service failure|Error:|\bat\s+\S+\s*\(|\.ts:\d+|node_modules/i;
++
++function request(accept?: string): Request {
++  const headers = new Headers({ "content-type": "application/json", host: "localhost:3000", origin: SITE });
++  if (accept) headers.set("accept", accept);
++  return new Request(`${SITE}/api/songs`, {
++    method: "POST",
++    headers,
++    body: JSON.stringify({ notes: NOTES, genre: "rock" }),
++  });
++}
++
++describe("a failed make's reply", () => {
++  afterEach(() => vi.restoreAllMocks());
++  afterAll(() => closePool());
++
++  it("the music service fails: 500 with { error: { code: 'music_failed' } } only", async () => {
++    vi.spyOn(console, "log").mockImplementation(() => {});
++    vi.spyOn(console, "error").mockImplementation(() => {});
++    const { POST } = await import("@/app/api/songs/route");
++    const res = await POST(request());
++    expect(res.status).toBe(500);
++    const text = await res.text();
++    expect(JSON.parse(text)).toEqual({ error: { code: "music_failed" } });
++    expect(text).not.toMatch(LEAK);
++  });
++
++  it("the music service fails while streaming: the last line is { error: { code } } only", async () => {
++    vi.spyOn(console, "log").mockImplementation(() => {});
++    vi.spyOn(console, "error").mockImplementation(() => {});
++    const { POST } = await import("@/app/api/songs/route");
++    const res = await POST(request("application/x-ndjson"));
++    const text = await res.text();
++    const lines = text.split("\n").filter(Boolean);
++    expect(JSON.parse(lines.at(-1)!)).toEqual({ error: { code: "music_failed" } });
++    expect(text).not.toMatch(LEAK);
++  });
++
++  it("an unexpected error: 500 with { error: { code: 'internal' } }, never its message or stack", async () => {
++    vi.spyOn(console, "error").mockImplementation(() => {});
++    vi.spyOn(console, "log").mockImplementation(() => {});
++    const { respondError, errorEvent } = await import("@/app/api/_respond");
++    const thrown = new Error("provider said: rate limited, request id 42");
++    const res = respondError(thrown);
++    expect(res.status).toBe(500);
++    const text = await res.text();
++    expect(JSON.parse(text)).toEqual({ error: { code: "internal" } });
++    expect(text).not.toContain("provider said");
++    expect(text).not.toMatch(LEAK);
++    expect(errorEvent(thrown)).toEqual({ error: { code: "internal" } });
++  });
++});
+diff --git a/tests/e2e/make-failures.spec.ts b/tests/e2e/make-failures.spec.ts
+new file mode 100644
+index 0000000..a474a2a
+--- /dev/null
++++ b/tests/e2e/make-failures.spec.ts
+@@ -0,0 +1,215 @@
++import { expect, test, type Page } from "@playwright/test";
++
++// STR-6: a failed make keeps the notes and genre and offers Try again (REQ-7 AC4, REQ-11, REQ-12).
++// docs/mockup.html#maker-make-failed and #maker-offline. Runs at 1280 and 390 (playwright.config.ts).
++
++const MAKE_FAILED = "We couldn't make your song this time. Your notes are still here — try again.";
++const OFFLINE = "We can't reach the server. Check your connection and try again.";
++const SONG_URL = /\/s\/[A-Za-z0-9]{10}$/;
++
++const NOTES = [
++  "Q1 launch sync, Dec 14.",
++  "The beta launch moves to Feb 3 so QA can finish the payments fixes.",
++  "Priya owns the onboarding checklist and the first draft is due Friday.",
++  "Support gets a shared inbox before launch day.",
++  "Next sync is Tuesday at 10 AM.",
++].join("\n");
++
++const notes = (page: Page) => page.getByRole("textbox", { name: "Your notes" });
++const makeButton = (page: Page) => page.getByRole("button", { name: "Make my song" });
++const tile = (page: Page, name: string) => page.locator("label.genre", { hasText: name });
++const radio = (page: Page, name: string) => page.getByRole("radio", { name, exact: true });
++const alert = (page: Page) => page.locator('.alert[role="alert"]');
++const tryAgain = (page: Page) => alert(page).getByRole("button", { name: "Try again" });
++
++async function fillAndMake(page: Page, genre: string, text = NOTES) {
++  await page.goto("/");
++  await notes(page).fill(text);
++  await tile(page, genre).click();
++  await makeButton(page).click();
++}
++
++/** Back on the make page with the notes and genre as they were. */
++async function expectKept(page: Page, genre: string, text = NOTES) {
++  await expect(page).toHaveURL(/\/$/);
++  await expect(page.getByRole("heading", { level: 1, name: "Turn your notes into a song" })).toBeVisible();
++  await expect(notes(page)).toHaveValue(text);
++  await expect(radio(page, genre)).toBeChecked();
++  await expect(makeButton(page)).toBeEnabled();
++}
++
++/** Bodies of every POST /api/songs the page sends. */
++function recordPosts(page: Page): string[] {
++  const bodies: string[] = [];
++  page.on("request", (req) => {
++    if (req.method() === "POST" && new URL(req.url()).pathname === "/api/songs") bodies.push(req.postData() ?? "");
++  });
++  return bodies;
++}
++
++/** The first POST /api/songs answers 500 { error: { code: "internal" } }; later ones reach the server. */
++async function failFirstPost(page: Page) {
++  let failed = false;
++  await page.route("**/api/songs", async (route) => {
++    if (route.request().method() !== "POST" || failed) return route.continue();
++    failed = true;
++    await route.fulfill({ status: 500, contentType: "application/json", body: '{"error":{"code":"internal"}}' });
++  });
++}
++
++test("the fake music service fails: the make page, the server-error message, notes and genre unchanged", async ({
++  page,
++}) => {
++  const text = `[fake-music:fail] ${NOTES}`;
++  await fillAndMake(page, "Rock", text);
++  await expect(alert(page)).toContainText(MAKE_FAILED, { timeout: 20_000 });
++  await expect(page.locator(".card.making")).toHaveCount(0);
++  await expect(tryAgain(page)).toBeVisible();
++  await expectKept(page, "Rock", text);
++});
++
++test("offline when pressing Make my song: the can't-reach message, notes and genre unchanged", async ({
++  page,
++  context,
++}) => {
++  await page.goto("/");
++  await notes(page).fill(NOTES);
++  await tile(page, "Pop").click();
++  await context.setOffline(true);
++  await makeButton(page).click();
++  await expect(alert(page)).toContainText(OFFLINE);
++  await expect(alert(page)).not.toContainText(MAKE_FAILED);
++  await expect(tryAgain(page)).toBeVisible();
++  await expectKept(page, "Pop");
++  await context.setOffline(false);
++});
++
++test("the connection drops mid-stream: the can't-reach message, notes and genre unchanged", async ({ page }) => {
++  // The stream sends its first stage line, then the connection fails before the last line.
++  await page.addInitScript(() => {
++    const original = window.fetch.bind(window);
++    window.fetch = async (input, init) => {
++      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
++      if (!url.includes("/api/songs")) return original(input, init);
++      const encoder = new TextEncoder();
++      const body = new ReadableStream<Uint8Array>({
++        start(controller) {
++          controller.enqueue(encoder.encode('{"stage":"reading"}\n'));
++          setTimeout(() => controller.error(new TypeError("network error")), 300);
++        },
++      });
++      return new Response(body, { status: 200, headers: { "content-type": "application/x-ndjson; charset=utf-8" } });
++    };
++  });
++  await fillAndMake(page, "Metal");
++  await expect(alert(page)).toContainText(OFFLINE, { timeout: 15_000 });
++  await expect(page.locator(".card.making")).toHaveCount(0);
++  await expect(tryAgain(page)).toBeVisible();
++  await expectKept(page, "Metal");
++});
++
++test("Try again after a server error clears: the same notes and genre again, the progress screen, then the song page", async ({
++  page,
++}) => {
++  const posts = recordPosts(page);
++  await failFirstPost(page);
++  await fillAndMake(page, "Christmas");
++  await expect(alert(page)).toContainText(MAKE_FAILED);
++  await expectKept(page, "Christmas");
++
++  await tryAgain(page).click();
++  await expect(page.locator(".card.making")).toBeVisible();
++  await expect(page.getByRole("heading", { level: 1, name: "Making your Christmas song" })).toBeVisible();
++  await expect(page).toHaveURL(SONG_URL, { timeout: 20_000 });
++  await expect(page.locator(".page-head .chip")).toHaveText("Christmas");
++
++  expect(posts).toHaveLength(2);
++  expect(JSON.parse(posts[1])).toEqual({ notes: NOTES, genre: "christmas" });
++  expect(posts[1]).toBe(posts[0]);
++});
++
++test("Try again once back online: the progress screen, then the song page", async ({ page, context }) => {
++  const posts = recordPosts(page);
++  await page.goto("/");
++  await notes(page).fill(NOTES);
++  await tile(page, "Country").click();
++  await context.setOffline(true);
++  await makeButton(page).click();
++  await expect(alert(page)).toContainText(OFFLINE);
++
++  await context.setOffline(false);
++  await tryAgain(page).click();
++  await expect(page.locator(".card.making")).toBeVisible();
++  await expect(page).toHaveURL(SONG_URL, { timeout: 20_000 });
++  await expect(page.locator(".page-head .chip")).toHaveText("Country");
++  expect(posts.length).toBeGreaterThanOrEqual(1);
++  expect(JSON.parse(posts.at(-1)!)).toEqual({ notes: NOTES, genre: "country" });
++});
++
++test("the message and Try again at this width, by keyboard: readable, focus on the message, 44 px target", async ({
++  page,
++}) => {
++  const posts = recordPosts(page);
++  await failFirstPost(page);
++  await page.goto("/");
++  await notes(page).focus();
++  await page.keyboard.insertText(NOTES);
++  await page.keyboard.press("Tab");
++  await page.keyboard.press("Space");
++  await expect(radio(page, "Country")).toBeChecked();
++  await page.keyboard.press("Tab");
++  await expect(makeButton(page)).toBeFocused();
++  await page.keyboard.press("Enter");
++
++  await expect(alert(page)).toContainText(MAKE_FAILED);
++  await expect(alert(page)).toBeFocused();
++
++  // Nothing cut off: the message, its text and the button sit inside the viewport.
++  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
++  expect(overflow).toBeLessThanOrEqual(0);
++  const vw = page.viewportSize()!.width;
++  for (const loc of [alert(page), alert(page).locator(".alert-text"), tryAgain(page)]) {
++    const box = (await loc.boundingBox())!;
++    expect(box.x).toBeGreaterThanOrEqual(0);
++    expect(box.x + box.width).toBeLessThanOrEqual(vw);
++  }
++  const button = (await tryAgain(page).boundingBox())!;
++  expect(button.height).toBeGreaterThanOrEqual(44);
++  expect(button.width).toBeGreaterThanOrEqual(44);
++
++  // The message text meets WCAG AA against the alert's background.
++  const ratio = await alert(page)
++    .locator(".alert-text")
++    .evaluate((el) => {
++      const parse = (c: string) => {
++        const m = c.match(/rgba?\(([^)]+)\)/);
++        const [r, g, b, a = 1] = m![1].split(/[ ,/]+/).filter(Boolean).map(Number);
++        return { r, g, b, a };
++      };
++      const lum = ({ r, g, b }: { r: number; g: number; b: number }) => {
++        const f = (v: number) => {
++          const s = v / 255;
++          return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
++        };
++        return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
++      };
++      let bg = { r: 255, g: 255, b: 255, a: 1 };
++      for (let e: Element | null = el; e; e = e.parentElement) {
++        const c = parse(getComputedStyle(e).backgroundColor);
++        if (c.a > 0) {
++          bg = c;
++          break;
++        }
++      }
++      const [l1, l2] = [lum(parse(getComputedStyle(el).color)), lum(bg)].sort((a, b) => b - a);
++      return (l1 + 0.05) / (l2 + 0.05);
++    });
++  expect(ratio).toBeGreaterThanOrEqual(4.5);
++
++  // Tab reaches Try again; Enter sends the make again.
++  await page.keyboard.press("Tab");
++  await expect(tryAgain(page)).toBeFocused();
++  await page.keyboard.press("Enter");
++  await expect(page).toHaveURL(SONG_URL, { timeout: 20_000 });
++  expect(posts).toHaveLength(2);
++});
+diff --git a/tests/unit/make-failure-messages.test.ts b/tests/unit/make-failure-messages.test.ts
+new file mode 100644
+index 0000000..cfd4a79
+--- /dev/null
++++ b/tests/unit/make-failure-messages.test.ts
+@@ -0,0 +1,18 @@
++import { describe, expect, it } from "vitest";
++import { MESSAGES } from "@/lib/shared/messages";
++
++// STR-6: the two make-failure messages, word for word from docs/prd.md REQ-11 AC1 and AC2.
++
++describe("make failure messages", () => {
++  it("server error: REQ-11 AC2", () => {
++    expect(MESSAGES.makeFailed).toBe("We couldn't make your song this time. Your notes are still here — try again.");
++  });
++
++  it("no answer or offline: REQ-11 AC1", () => {
++    expect(MESSAGES.offline).toBe("We can't reach the server. Check your connection and try again.");
++  });
++
++  it("the button reads Try again", () => {
++    expect(MESSAGES.tryAgain).toBe("Try again");
++  });
++});
