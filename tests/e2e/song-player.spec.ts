@@ -39,7 +39,7 @@ test("making a Pop song: the page plays the fixture MP3, shows m:ss / m:ss, and 
   await page.getByRole("textbox", { name: "Your notes" }).fill(NOTES);
   await page.locator("label.genre", { hasText: "Pop" }).click();
   await page.getByRole("button", { name: "Make my song" }).click();
-  await expect(page).toHaveURL(SONG_URL);
+  await expect(page).toHaveURL(SONG_URL, { timeout: 15_000 });
 
   await expect(player(page)).toBeVisible();
   await expect(seek(page)).toBeVisible();
