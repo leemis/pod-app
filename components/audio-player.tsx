@@ -4,7 +4,7 @@
 // and the elapsed and total time as m:ss. If the audio does not load it shows the REQ-11 AC5
 // message with Try again (#teammate-audio-failed). Every control works by keyboard, pointer and
 // touch, with 44 px targets (REQ-12 AC2).
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { formatClock } from "@/lib/shared/format-time";
 import { genreName, type NamedGenreId } from "@/lib/shared/genres";
 import { MESSAGES } from "@/lib/shared/messages";
@@ -12,7 +12,8 @@ import { GENRE_ICONS } from "./genre-tiles";
 import { Icon } from "./icon";
 import { ProgressBar } from "./progress-bar";
 
-type Props = { src: string; genre: NamedGenreId; takeawayCount: number };
+/** children: the song's actions, shown at the foot of the player card as in the mockup. */
+type Props = { src: string; genre: NamedGenreId; takeawayCount: number; children?: ReactNode };
 
 type Status = "loading" | "ready" | "failed";
 
@@ -20,7 +21,7 @@ type Status = "loading" | "ready" | "failed";
 const STEP = 5;
 const BIG_STEP = 10;
 
-export function AudioPlayer({ src, genre, takeawayCount }: Props) {
+export function AudioPlayer({ src, genre, takeawayCount, children }: Props) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const playRef = useRef<HTMLButtonElement>(null);
   const retried = useRef(false);
@@ -174,6 +175,7 @@ export function AudioPlayer({ src, genre, takeawayCount }: Props) {
           </div>
         </div>
       )}
+      {children}
     </div>
   );
 }
