@@ -43,7 +43,7 @@ test.describe("in Tokyo time", () => {
     await tile(page, "Country").click();
     await makeButton(page).click();
 
-    await expect(page).toHaveURL(SONG_URL);
+    await expect(page).toHaveURL(SONG_URL, { timeout: 15_000 });
     await expect(page.locator(".page-head .chip")).toHaveText("Country");
 
     const made = page.locator(".page-head time");
@@ -74,7 +74,7 @@ test("Surprise Me shows 'Surprise Me: {genre}' with one of the five", async ({ p
   await notes(page).fill(NOTES);
   await tile(page, "Surprise Me").click();
   await makeButton(page).click();
-  await expect(page).toHaveURL(SONG_URL);
+  await expect(page).toHaveURL(SONG_URL, { timeout: 15_000 });
   const label = (await page.locator(".page-head .chip").textContent()) ?? "";
   expect(label.startsWith("Surprise Me: ")).toBe(true);
   expect(label.slice("Surprise Me: ".length)).toMatch(NAMED);
@@ -108,7 +108,7 @@ test("one press makes one song: the button is disabled while the request runs", 
   await makeButton(page).click({ force: true }).catch(() => {});
   await notes(page).press("Control+Enter").catch(() => {});
   await page.locator("form").evaluate((form: HTMLFormElement) => form.requestSubmit());
-  await expect(page).toHaveURL(SONG_URL);
+  await expect(page).toHaveURL(SONG_URL, { timeout: 15_000 });
   expect(requests).toBe(1);
 });
 

@@ -162,7 +162,7 @@ for (const how of ["double click", "Enter twice"] as const) {
       await page.keyboard.press("Enter");
       await page.keyboard.press("Enter");
     }
-    await expect(page).toHaveURL(SONG_URL);
+    await expect(page).toHaveURL(SONG_URL, { timeout: 15_000 });
     await page.waitForTimeout(500);
     expect(posts).toHaveLength(1);
     const lines = await page.evaluate(() => window.__lines);

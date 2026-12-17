@@ -17,6 +17,9 @@ import { GenreTiles } from "./genre-tiles";
 import { Icon } from "./icon";
 import { ProgressScreen } from "./progress-screen";
 
+/** How long each stage stays current on the progress screen, at least (BUG-30). */
+const STAGE_HOLD_MS = 1500;
+
 async function send(notes: string, genre: GenreId, onStage: (stage: StageId) => void): Promise<MakeOutcome> {
   try {
     const res = await fetch("/api/songs", {
@@ -56,6 +59,11 @@ export function MakeForm() {
   const notesRef = useRef<HTMLTextAreaElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const refocus = useRef(false);
+  // Stage lines can arrive together, so each stage stays current for STAGE_HOLD_MS before the next
+  // shows (BUG-30). Stages wait their turn in `shown`; a new make or a failure bumps `round`, which
+  // drops what is still waiting. The make itself never waits.
+  const shown = useRef<Promise<void>>(Promise.resolve());
+  const round = useRef(0);
 
   // When a failed make brings the form back, focus returns to the make button.
   useEffect(() => {
@@ -66,7 +74,13 @@ export function MakeForm() {
 
   // If Next.js keeps this page while the song page shows, coming back shows the form, not the
   // finished progress screen.
-  useEffect(() => () => setMaking(null), []);
+  useEffect(
+    () => () => {
+      round.current += 1;
+      setMaking(null);
+    },
+    [],
+  );
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -84,9 +98,18 @@ export function MakeForm() {
     setBusy(true);
     setAlert(null);
     const picked = genre;
-    const outcome = await send(notes, picked, (stage) =>
-      setMaking({ genre: picked, current: STAGES.findIndex((s) => s.id === stage) }),
-    );
+    const mine = ++round.current;
+    shown.current = Promise.resolve();
+    const outcome = await send(notes, picked, (stage) => {
+      shown.current = shown.current.then(() => {
+        if (round.current !== mine) return;
+        setMaking({ genre: picked, current: STAGES.findIndex((s) => s.id === stage) });
+        return new Promise((resolve) => setTimeout(resolve, STAGE_HOLD_MS));
+      });
+    });
+    // The song page opens once the last stage has had its time.
+    if ("code" in outcome) await shown.current;
+    if (round.current !== mine) return;
     if ("code" in outcome) {
       // The notes are discarded once the takeaways are made (REQ-13 AC1). Next.js keeps this page
       // alive in the background after navigating, so the form is emptied rather than left holding them.
@@ -100,6 +123,7 @@ export function MakeForm() {
       return;
     }
     // The progress screen closes; the notes and genre stay as they are (REQ-4 AC5, REQ-11 AC3).
+    round.current += 1;
     refocus.current = true;
     setMaking(null);
     if (outcome.error === "no_takeaways") setAlert(MESSAGES.noTakeaways);

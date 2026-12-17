@@ -16,3 +16,4 @@ Any change to the stages themselves.
 ## Notes
 The stream writes the first stage line only when the second starts; flush the first line at once.
 - Founder, 2026-12-16 (batch one stop): fix now. Flush the first stage line (reading) to the client as soon as the make starts, so the progress screen shows and announces "Reading your notes" as current before "Finding the takeaways" arrives.
+- Founder, 2026-12-16 (answer to the blocked fix): yes. The progress screen keeps each stage current for a minimum of about 1.5 s before it shows the next; later stage lines wait in a queue and show in order. This changes the display only (components/make-form.tsx or the progress screen); the make does not wait. The song page opens when the last queued stage has had its time.

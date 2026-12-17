@@ -32,7 +32,7 @@ test("making a Rock song shows the lyrics in labelled parts, at most 16 lines", 
   await page.getByRole("textbox", { name: "Your notes" }).fill(NOTES);
   await page.locator("label.genre", { hasText: "Rock" }).click();
   await page.getByRole("button", { name: "Make my song" }).click();
-  await expect(page).toHaveURL(SONG_URL);
+  await expect(page).toHaveURL(SONG_URL, { timeout: 15_000 });
 
   const card = page.locator(".card.lyrics");
   await expect(card).toBeVisible();
