@@ -102,7 +102,7 @@ export function DropArea({
           ) : added ? (
             <>
               <div className="drop-title">{added.name}</div>
-              <div className="t-small t-muted">Text added above · {formatFileSize(added.size)}</div>
+              <div className="t-small t-muted">Text added below · {formatFileSize(added.size)}</div>
             </>
           ) : (
             <>

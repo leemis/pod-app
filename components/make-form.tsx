@@ -1,6 +1,6 @@
 "use client";
 
-// The make form: notes box, live counter, drop area (STR-8) and genre tiles. Pressing Make my song
+// The make form: drop area (STR-8), notes box, live counter and genre tiles. Pressing Make my song
 // checks the form in the browser (REQ-1, REQ-3), then sends the notes and genre to POST /api/songs. While the
 // server streams the stages, the progress screen takes the form's place (REQ-7, STR-5); the song
 // page opens on the last line. A failure brings the form back as it was, with the REQ-11 message
@@ -174,6 +174,22 @@ export function MakeForm() {
           ) : null}
         </div>
       ) : null}
+      {/* Above the notes box, as in docs/mockup.html#maker-make-file: the text it adds shows below it. */}
+      <DropArea
+        added={addedDoc}
+        onAdded={(text, added) => {
+          // The document's text replaces the box's content (REQ-2 AC3) and is checked like typed notes (AC7).
+          setNotes(text);
+          setNotesError(null);
+          setAddedDoc(added);
+        }}
+        onRemove={() => {
+          setAddedDoc(null);
+          setNotes("");
+          setNotesError(null);
+        }}
+        onReadingChange={setReading}
+      />
       <div className="field">
         <label className="field-label" htmlFor={notesId}>
           Your notes
@@ -204,21 +220,6 @@ export function MakeForm() {
           <span className="counter">{formatCounter(countChars(notes))}</span>
         </div>
       </div>
-      <DropArea
-        added={addedDoc}
-        onAdded={(text, added) => {
-          // The document's text replaces the box's content (REQ-2 AC3) and is checked like typed notes (AC7).
-          setNotes(text);
-          setNotesError(null);
-          setAddedDoc(added);
-        }}
-        onRemove={() => {
-          setAddedDoc(null);
-          setNotes("");
-          setNotesError(null);
-        }}
-        onReadingChange={setReading}
-      />
       <GenreTiles
         name={`${id}-genre`}
         value={genre}
