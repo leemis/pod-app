@@ -3,8 +3,8 @@
 // The make form: notes box, live counter and genre tiles. Pressing Make my song checks the form
 // in the browser (REQ-1, REQ-3), then sends the notes and genre to POST /api/songs. While the
 // server streams the stages, the progress screen takes the form's place (REQ-7, STR-5); the song
-// page opens on the last line. A failure brings the form back as it was. The server-error and
-// offline messages arrive in STR-6.
+// page opens on the last line. A failure brings the form back as it was, with the REQ-11 message
+// and Try again, which sends the notes and genre again (STR-6).
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
@@ -20,6 +20,23 @@ import { ProgressScreen } from "./progress-screen";
 /** How long each stage stays current on the progress screen, at least (BUG-30). */
 const STAGE_HOLD_MS = 1500;
 
+/** What the form shows above the notes after a failed make. */
+type Alert = { text: string; icon: "alert" | "offline"; retry: boolean };
+
+/**
+ * The message for a failed make (REQ-11): no code means the server never answered, or the
+ * connection dropped before the last line (AC1); any other code is a server error (AC2).
+ */
+function failureAlert(code: string | null): Alert {
+  if (code === null) return { text: MESSAGES.offline, icon: "offline", retry: true };
+  if (code === "no_takeaways") return { text: MESSAGES.noTakeaways, icon: "alert", retry: false };
+  return { text: MESSAGES.makeFailed, icon: "alert", retry: true };
+}
+
+/**
+ * Sends the make. A network failure, or a stream that stops before its last line, is { error: null }.
+ * A reply the server sent that is neither a song nor an error code counts as a server error.
+ */
 async function send(notes: string, genre: GenreId, onStage: (stage: StageId) => void): Promise<MakeOutcome> {
   try {
     const res = await fetch("/api/songs", {
@@ -30,11 +47,11 @@ async function send(notes: string, genre: GenreId, onStage: (stage: StageId) => 
     if (res.ok && res.body && (res.headers.get("content-type") ?? "").startsWith(STREAM_TYPE)) {
       return await readMakeStream(res.body, onStage);
     }
-    const body: unknown = await res.json();
+    const body: unknown = await res.json().catch(() => undefined);
     const made = MadeReply.safeParse(body);
     if (res.ok && made.success) return { code: made.data.code };
     const failed = ErrorReply.safeParse(body);
-    return { error: failed.success ? failed.data.error.code : null };
+    return { error: failed.success ? failed.data.error.code : "internal" };
   } catch {
     return { error: null };
   }
@@ -51,13 +68,15 @@ export function MakeForm() {
   const [genre, setGenre] = useState<GenreId | null>(null);
   const [notesError, setNotesError] = useState<string | null>(null);
   const [genreError, setGenreError] = useState<string | null>(null);
-  const [alert, setAlert] = useState<string | null>(null);
+  const [alert, setAlert] = useState<Alert | null>(null);
   const [busy, setBusy] = useState(false);
   // The progress screen: the genre being made and the index of the stage under way.
   const [making, setMaking] = useState<{ genre: GenreId; current: number } | null>(null);
   const sending = useRef(false);
   const notesRef = useRef<HTMLTextAreaElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const alertRef = useRef<HTMLDivElement>(null);
   const refocus = useRef(false);
   // Stage lines can arrive together, so each stage stays current for STAGE_HOLD_MS before the next
   // shows (BUG-30). Stages wait their turn in `shown`; a new make or a failure bumps `round`, which
@@ -65,12 +84,14 @@ export function MakeForm() {
   const shown = useRef<Promise<void>>(Promise.resolve());
   const round = useRef(0);
 
-  // When a failed make brings the form back, focus returns to the make button.
+  // When a failed make brings the form back, focus moves to its message (REQ-12), or to the make
+  // button when there is none.
   useEffect(() => {
     if (making || !refocus.current) return;
     refocus.current = false;
-    buttonRef.current?.focus();
-  }, [making]);
+    (alertRef.current ?? buttonRef.current)?.focus();
+    // A make that fails before any stage never shows the progress screen, so the alert also triggers this.
+  }, [making, alert]);
 
   // If Next.js keeps this page while the song page shows, coming back shows the form, not the
   // finished progress screen.
@@ -126,7 +147,7 @@ export function MakeForm() {
     round.current += 1;
     refocus.current = true;
     setMaking(null);
-    if (outcome.error === "no_takeaways") setAlert(MESSAGES.noTakeaways);
+    setAlert(failureAlert(outcome.error));
     sending.current = false;
     setBusy(false);
   }
@@ -134,11 +155,17 @@ export function MakeForm() {
   if (making) return <ProgressScreen genre={making.genre} current={making.current} />;
 
   return (
-    <form className="make-form" noValidate onSubmit={submit}>
+    <form ref={formRef} className="make-form" noValidate onSubmit={submit}>
       {alert ? (
-        <div className="alert" role="alert">
-          <Icon name="alert" />
-          <span className="alert-text">{alert}</span>
+        <div ref={alertRef} className="alert" role="alert" tabIndex={-1}>
+          <Icon name={alert.icon} />
+          <span className="alert-text">{alert.text}</span>
+          {alert.retry ? (
+            // Try again sends the notes and genre again, through the same checks as Make my song.
+            <button className="btn btn-secondary" type="button" onClick={() => formRef.current?.requestSubmit()}>
+              {MESSAGES.tryAgain}
+            </button>
+          ) : null}
         </div>
       ) : null}
       <div className="field">

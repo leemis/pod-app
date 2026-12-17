@@ -13,6 +13,10 @@ export const MESSAGES = {
   genreMissing: "Pick a genre for your song.",
   // REQ-4 AC5
   noTakeaways: "We couldn't find clear takeaways in this text. Try notes with a few decisions or action items.",
+  // REQ-11 AC2: the server answered with an error
+  makeFailed: "We couldn't make your song this time. Your notes are still here — try again.",
+  // REQ-11 AC1: no answer, or the device is offline
+  offline: "We can't reach the server. Check your connection and try again.",
   // REQ-11 AC4, split into the page's heading and its line, as in the mockup
   notFoundTitle: "We can't find this song",
   notFoundBody: "The link may be mistyped, or the song is no longer available.",
