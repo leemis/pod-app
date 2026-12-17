@@ -16,3 +16,4 @@ Anything beyond this one correction.
 ## Notes
 A mockup difference: the founder picks at the batch stop.
 - Founder, 2026-12-16 (batch one stop): fix now. Make your own becomes a text link in the shared app bar on song pages, as the mockup's song page shows (sections maker-song and teammate-song); the page-head button goes. app/layout.tsx may change for this.
+- 2026-12-16: fixed in batch one (PR #11 for BUG-16, PR #12 for BUG-30); confirmed met by the batch review round 2. Close at the founder's merge.
