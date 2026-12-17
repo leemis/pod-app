@@ -1,0 +1,781 @@
+## Test changes: rule on each one ("C:/Users/MikeLee/AppData/Local/Temp/tmp.tH5haULQ4g/policy/AGENTS.md", Rules for all work)
+
+### ca8950b Point the baseline e2e heading check at the make page's real title
+The STR-0 baseline checked the placeholder heading "Notes to Song". STR-1
+replaces the placeholder with the make page from the mockup, whose heading is
+"Turn your notes into a song".
+
+Why: one check is changed: the level-1 heading name "Notes to Song" becomes "Turn your notes into a song". The placeholder heading was a stand-in until STR-1; the approved mockup (docs/mockup.html#maker-make-empty) gives the make page the h1 "Turn your notes into a song". The product name is still checked in the page title and the app bar brand, so nothing is loosened.
+To pass as written: the make page would keep "Notes to Song" as its h1 instead of "Turn your notes into a song". That breaks STR-1's ## What (the make page as in the mockup) and the STR-1 test "shows the empty make page as in the mockup", which requires that h1; a page cannot have both as its one level-1 heading.
+
+Test-change: STR-0 make page heading follows the mockup
+
+diff --git a/tests/e2e/baseline.spec.ts b/tests/e2e/baseline.spec.ts
+index 3977501..57ed618 100644
+--- a/tests/e2e/baseline.spec.ts
++++ b/tests/e2e/baseline.spec.ts
+@@ -4,7 +4,7 @@ test("the make page shows the placeholder in the Clarity layout with no horizont
+   await page.goto("/");
+ 
+   await expect(page).toHaveTitle("Notes to Song");
+-  await expect(page.getByRole("heading", { level: 1, name: "Notes to Song" })).toBeVisible();
++  await expect(page.getByRole("heading", { level: 1, name: "Turn your notes into a song" })).toBeVisible();
+   await expect(page.locator(".appbar .brand")).toHaveText("Notes to Song");
+ 
+   // The Clarity tokens and components are loaded, then app.css for layout.
+
+## All commits and the whole change
+
+3bcdd0a Add STR-1 tests: notes checks, counter, genres and the make page
+Unit tests for lib/shared (limits, counter, notes checks, messages, genres)
+and end-to-end tests for every row of the STR-1 test matrix at 1280 and 390.
+
+Tests: STR-1
+
+ca8950b Point the baseline e2e heading check at the make page's real title
+The STR-0 baseline checked the placeholder heading "Notes to Song". STR-1
+replaces the placeholder with the make page from the mockup, whose heading is
+"Turn your notes into a song".
+
+Why: one check is changed: the level-1 heading name "Notes to Song" becomes "Turn your notes into a song". The placeholder heading was a stand-in until STR-1; the approved mockup (docs/mockup.html#maker-make-empty) gives the make page the h1 "Turn your notes into a song". The product name is still checked in the page title and the app bar brand, so nothing is loosened.
+To pass as written: the make page would keep "Notes to Song" as its h1 instead of "Turn your notes into a song". That breaks STR-1's ## What (the make page as in the mockup) and the STR-1 test "shows the empty make page as in the mockup", which requires that h1; a page cannot have both as its one level-1 heading.
+
+Test-change: STR-0 make page heading follows the mockup
+
+60629db Build the make page: notes box, live counter, genre tiles and field errors
+Checks and messages live in lib/shared so the server can reuse them in STR-2. The genre tiles are one native radio group with a focus ring. Sending the notes arrives in STR-2.
+
+c006597 Record the STR-1 build report (round 1)
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+
+
+diff --git a/app/app.css b/app/app.css
+index b82d3a9..0e37c7d 100644
+--- a/app/app.css
++++ b/app/app.css
+@@ -7,8 +7,32 @@
+ 
+ .page { max-width: 720px; margin: 0 auto; padding: var(--space-6) var(--space-4) var(--space-7); display: grid; gap: var(--space-5); }
+ .page-head { display: grid; gap: var(--space-2); }
++.stack { display: grid; gap: var(--space-3); }
++.row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
++.row-between { justify-content: space-between; }
++
++/* Make form */
++.make-form { display: grid; gap: var(--space-5); min-width: 0; }
++
++/* Notes box */
++textarea.notes { min-height: 240px; resize: vertical; }
++.counter { font-size: var(--text-sm); color: var(--color-ink-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
++
++/* Genre tiles: the mockup's fieldset and legend, without inline styles (rule 33) */
++.genre-group { min-width: 0; margin: 0; padding: 0; border: 0; }
++.genre-group legend { margin-bottom: var(--space-3); padding: 0; }
++.genres { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); margin: 0; padding: 0; border: 0; }
++.genre { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); min-height: calc(var(--size-control) * 2 + var(--space-3)); padding: var(--space-3); border: var(--border-width) solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface); color: var(--color-ink); font-weight: var(--font-weight-medium); text-align: center; cursor: pointer; transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard); }
++.genre input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
++.genre:hover { background: var(--color-surface-2); }
++.genre:has(input:checked) { background: var(--color-selected); color: var(--color-link); border-color: var(--color-primary); }
++.genre:has(input:focus-visible) { outline: var(--focus-width) solid var(--color-focus); outline-offset: var(--focus-offset); }
++.genre-icon { display: grid; place-items: center; width: var(--size-target); height: var(--size-target); border-radius: var(--radius-pill); background: var(--color-accent); color: var(--color-link); }
+ 
+ @media (max-width: 640px) {
+   .page { padding: var(--space-5) var(--space-4) var(--space-6); }
+   .appbar { padding: 0 var(--space-3); }
++  .genres { grid-template-columns: repeat(2, minmax(0, 1fr)); }
++  /* On a phone the main action stays in thumb reach while the form scrolls. */
++  .btn-make { position: sticky; bottom: var(--space-3); z-index: 1; }
+ }
+diff --git a/app/page.tsx b/app/page.tsx
+index dad586c..7af99bb 100644
+--- a/app/page.tsx
++++ b/app/page.tsx
+@@ -1,11 +1,16 @@
+-// The make page (/). A placeholder until STR-1 builds the form.
++import { MakeForm } from "@/components/make-form";
++
++// The make page (/): docs/mockup.html#maker-make-empty.
+ export default function MakePage() {
+   return (
+     <main className="page">
+       <div className="page-head">
+-        <h1>Notes to Song</h1>
+-        <p className="t-muted">Turn your notes into a short song. Coming soon.</p>
++        <h1>Turn your notes into a song</h1>
++        <p className="t-muted">
++          Paste the rambling. We&apos;ll find the 3–5 points that matter and sing them back in about a minute.
++        </p>
+       </div>
++      <MakeForm />
+     </main>
+   );
+ }
+diff --git a/components/genre-tiles.tsx b/components/genre-tiles.tsx
+new file mode 100644
+index 0000000..3bd0761
+--- /dev/null
++++ b/components/genre-tiles.tsx
+@@ -0,0 +1,55 @@
++// The six genre tiles: one native radio group, so arrow keys move the pick
++// and the tile shows a focus ring (REQ-3 AC1, AC2, AC5).
++import { GENRES, type GenreId } from "@/lib/shared/genres";
++import { Icon, type IconName } from "./icon";
++
++const ICONS: Record<GenreId, IconName> = {
++  country: "hat",
++  pop: "sparkle",
++  metal: "bolt",
++  rock: "guitar",
++  christmas: "tree",
++  surprise: "shuffle",
++};
++
++type Props = {
++  name: string;
++  value: GenreId | null;
++  onChange: (genre: GenreId) => void;
++  error?: string;
++};
++
++export function GenreTiles({ name, value, onChange, error }: Props) {
++  const legendId = `${name}-legend`;
++  const errorId = `${name}-error`;
++  return (
++    <fieldset className="stack genre-group" aria-describedby={error ? errorId : undefined}>
++      <legend className="field-label" id={legendId}>
++        Pick a genre
++      </legend>
++      <div className="genres" role="radiogroup" aria-labelledby={legendId}>
++        {GENRES.map((genre) => (
++          <label className="genre" key={genre.id}>
++            <input
++              type="radio"
++              name={name}
++              value={genre.id}
++              checked={value === genre.id}
++              onChange={() => onChange(genre.id)}
++            />
++            <span className="genre-icon">
++              <Icon name={ICONS[genre.id]} />
++            </span>
++            {genre.name}
++          </label>
++        ))}
++      </div>
++      {error ? (
++        <div className="field-error" id={errorId}>
++          <Icon name="alert" small />
++          {error}
++        </div>
++      ) : null}
++    </fieldset>
++  );
++}
+diff --git a/components/icon.tsx b/components/icon.tsx
+new file mode 100644
+index 0000000..fbab3fa
+--- /dev/null
++++ b/components/icon.tsx
+@@ -0,0 +1,66 @@
++// Line icons from docs/mockup.html, drawn with the Clarity .icon class.
++import type { ReactNode } from "react";
++
++const PATHS = {
++  note: (
++    <>
++      <path d="M9 18V5l12-2v13" />
++      <circle cx="6" cy="18" r="3" />
++      <circle cx="18" cy="16" r="3" />
++    </>
++  ),
++  hat: (
++    <>
++      <path d="M2 16c4 3 16 3 20 0" />
++      <path d="M6 15.5 7.2 8.6C7.6 6.4 10 6 12 7.5c2-1.5 4.4-1.1 4.8 1.1L18 15.5" />
++    </>
++  ),
++  sparkle: (
++    <>
++      <path d="M11 3l1.9 5.1L18 10l-5.1 1.9L11 17l-1.9-5.1L4 10l5.1-1.9z" />
++      <path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" />
++    </>
++  ),
++  bolt: <path d="M13 2 4 14h7l-1 8 9-12h-7z" />,
++  guitar: (
++    <>
++      <path d="M13.5 10.5 20 4" />
++      <path d="M18 2l4 4" />
++      <path d="M11 10c-1.7-1.2-4.2-.9-5.4.9-.6.9-.6 2-1.9 2.6-1.1.5-1.6 2-.6 3.1l2.3 2.3c1.1 1 2.6.5 3.1-.6.6-1.3 1.7-1.3 2.6-1.9 1.8-1.2 2.1-3.7.9-5.4" />
++      <circle cx="9" cy="15" r="1.5" />
++    </>
++  ),
++  tree: (
++    <>
++      <path d="M12 2 7 9h3l-4 6h12l-4-6h3z" />
++      <path d="M12 15v5" />
++      <path d="M9 21h6" />
++    </>
++  ),
++  shuffle: (
++    <>
++      <path d="M16 3h5v5" />
++      <path d="M4 20 21 3" />
++      <path d="M21 16v5h-5" />
++      <path d="M15 15l6 6" />
++      <path d="M4 4l5 5" />
++    </>
++  ),
++  alert: (
++    <>
++      <circle cx="12" cy="12" r="9" />
++      <path d="M12 8v5" />
++      <path d="M12 16.5v.01" />
++    </>
++  ),
++} satisfies Record<string, ReactNode>;
++
++export type IconName = keyof typeof PATHS;
++
++export function Icon({ name, small = false }: { name: IconName; small?: boolean }) {
++  return (
++    <svg className={small ? "icon icon-sm" : "icon"} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
++      {PATHS[name]}
++    </svg>
++  );
++}
+diff --git a/components/make-form.tsx b/components/make-form.tsx
+new file mode 100644
+index 0000000..4c9fdbb
+--- /dev/null
++++ b/components/make-form.tsx
+@@ -0,0 +1,82 @@
++"use client";
++
++// The make form: notes box, live counter and genre tiles. Pressing Make my song
++// checks the form in the browser (REQ-1, REQ-3). Sending the notes arrives in STR-2.
++import { useId, useRef, useState, type FormEvent } from "react";
++
++import type { GenreId } from "@/lib/shared/genres";
++import { MESSAGES, notesMessage } from "@/lib/shared/messages";
++import { checkNotes, countChars, formatCounter } from "@/lib/shared/notes";
++import { GenreTiles } from "./genre-tiles";
++import { Icon } from "./icon";
++
++export function MakeForm() {
++  const id = useId();
++  const notesId = `${id}-notes`;
++  const notesErrorId = `${id}-notes-error`;
++  const hintId = `${id}-notes-hint`;
++
++  const [notes, setNotes] = useState("");
++  const [genre, setGenre] = useState<GenreId | null>(null);
++  const [notesError, setNotesError] = useState<string | null>(null);
++  const [genreError, setGenreError] = useState<string | null>(null);
++  const notesRef = useRef<HTMLTextAreaElement>(null);
++
++  function submit(event: FormEvent<HTMLFormElement>) {
++    event.preventDefault();
++    const problem = checkNotes(notes);
++    const nextNotesError = problem ? notesMessage(problem) : null;
++    const nextGenreError = genre ? null : MESSAGES.genreMissing;
++    setNotesError(nextNotesError);
++    setGenreError(nextGenreError);
++    if (nextNotesError) notesRef.current?.focus();
++  }
++
++  return (
++    <form className="make-form" noValidate onSubmit={submit}>
++      <div className="field">
++        <label className="field-label" htmlFor={notesId}>
++          Your notes
++        </label>
++        <textarea
++          ref={notesRef}
++          className="input notes"
++          id={notesId}
++          name="notes"
++          value={notes}
++          onChange={(event) => {
++            setNotes(event.target.value);
++            setNotesError(null);
++          }}
++          aria-invalid={notesError ? true : undefined}
++          aria-describedby={notesError ? `${notesErrorId} ${hintId}` : hintId}
++        />
++        {notesError ? (
++          <div className="field-error" id={notesErrorId}>
++            <Icon name="alert" small />
++            {notesError}
++          </div>
++        ) : null}
++        <div className="row row-between">
++          <span className="field-hint" id={hintId}>
++            {MESSAGES.notesHint}
++          </span>
++          <span className="counter">{formatCounter(countChars(notes))}</span>
++        </div>
++      </div>
++      <GenreTiles
++        name={`${id}-genre`}
++        value={genre}
++        onChange={(next) => {
++          setGenre(next);
++          setGenreError(null);
++        }}
++        error={genreError ?? undefined}
++      />
++      <button className="btn btn-primary btn-lg btn-block btn-make" type="submit">
++        <Icon name="note" />
++        Make my song
++      </button>
++    </form>
++  );
++}
+diff --git a/lib/shared/genres.ts b/lib/shared/genres.ts
+new file mode 100644
+index 0000000..add5042
+--- /dev/null
++++ b/lib/shared/genres.ts
+@@ -0,0 +1,16 @@
++// The six genres, in the order the make page shows them (REQ-3 AC1).
++
++export const GENRES = [
++  { id: "country", name: "Country" },
++  { id: "pop", name: "Pop" },
++  { id: "metal", name: "Metal" },
++  { id: "rock", name: "Rock" },
++  { id: "christmas", name: "Christmas" },
++  { id: "surprise", name: "Surprise Me" },
++] as const;
++
++export type GenreId = (typeof GENRES)[number]["id"];
++
++export function isGenreId(value: unknown): value is GenreId {
++  return GENRES.some((g) => g.id === value);
++}
+diff --git a/lib/shared/limits.ts b/lib/shared/limits.ts
+new file mode 100644
+index 0000000..2cb564b
+--- /dev/null
++++ b/lib/shared/limits.ts
+@@ -0,0 +1,4 @@
++// Limits shared by the browser and the server (REQ-1 AC3, AC4).
++
++export const NOTES_MIN_CHARS = 200;
++export const NOTES_MAX_CHARS = 100_000;
+diff --git a/lib/shared/messages.ts b/lib/shared/messages.ts
+new file mode 100644
+index 0000000..0250d4a
+--- /dev/null
++++ b/lib/shared/messages.ts
+@@ -0,0 +1,25 @@
++// Every message shown to users, word for word from docs/prd.md (rule 28, REQ-11).
++
++import type { NotesProblem } from "./notes";
++import { formatNumber } from "./notes";
++
++export const MESSAGES = {
++  notesHint: "Paste meeting notes, a doc, anything long and messy. At least 200 characters.",
++  notesEmpty: "Paste your notes or drop in a document to get started.",
++  notesTooShort: (count: number) =>
++    `Add a bit more — we need at least 200 characters to find the takeaways. You have ${formatNumber(count)}.`,
++  notesTooLong: (count: number) =>
++    `That's ${formatNumber(count)} characters. The limit is 100,000 — trim it, or split it into two songs.`,
++  genreMissing: "Pick a genre for your song.",
++} as const;
++
++export function notesMessage(problem: NotesProblem): string {
++  switch (problem.code) {
++    case "notes_empty":
++      return MESSAGES.notesEmpty;
++    case "notes_too_short":
++      return MESSAGES.notesTooShort(problem.count);
++    case "notes_too_long":
++      return MESSAGES.notesTooLong(problem.count);
++  }
++}
+diff --git a/lib/shared/notes.ts b/lib/shared/notes.ts
+new file mode 100644
+index 0000000..6179a47
+--- /dev/null
++++ b/lib/shared/notes.ts
+@@ -0,0 +1,29 @@
++// Notes checks, shared by the make form and the server (REQ-1).
++// Characters are counted as given: whitespace counts, and an emoji is one character.
++
++import { NOTES_MAX_CHARS, NOTES_MIN_CHARS } from "./limits";
++
++export type NotesProblem =
++  | { code: "notes_empty" }
++  | { code: "notes_too_short"; count: number }
++  | { code: "notes_too_long"; count: number };
++
++export function countChars(text: string): number {
++  return Array.from(text).length;
++}
++
++export function formatNumber(n: number): string {
++  return n.toLocaleString("en-US");
++}
++
++export function formatCounter(count: number): string {
++  return `${formatNumber(count)} / ${formatNumber(NOTES_MAX_CHARS)}`;
++}
++
++export function checkNotes(text: string): NotesProblem | null {
++  const count = countChars(text);
++  if (count === 0) return { code: "notes_empty" };
++  if (count < NOTES_MIN_CHARS) return { code: "notes_too_short", count };
++  if (count > NOTES_MAX_CHARS) return { code: "notes_too_long", count };
++  return null;
++}
+diff --git a/tests/e2e/baseline.spec.ts b/tests/e2e/baseline.spec.ts
+index 3977501..57ed618 100644
+--- a/tests/e2e/baseline.spec.ts
++++ b/tests/e2e/baseline.spec.ts
+@@ -4,7 +4,7 @@ test("the make page shows the placeholder in the Clarity layout with no horizont
+   await page.goto("/");
+ 
+   await expect(page).toHaveTitle("Notes to Song");
+-  await expect(page.getByRole("heading", { level: 1, name: "Notes to Song" })).toBeVisible();
++  await expect(page.getByRole("heading", { level: 1, name: "Turn your notes into a song" })).toBeVisible();
+   await expect(page.locator(".appbar .brand")).toHaveText("Notes to Song");
+ 
+   // The Clarity tokens and components are loaded, then app.css for layout.
+diff --git a/tests/e2e/make-page.spec.ts b/tests/e2e/make-page.spec.ts
+new file mode 100644
+index 0000000..71dbb09
+--- /dev/null
++++ b/tests/e2e/make-page.spec.ts
+@@ -0,0 +1,229 @@
++import { expect, test, type Page } from "@playwright/test";
++
++// STR-1: the make page with the notes box and genre tiles (REQ-1, REQ-3, REQ-12).
++// Runs at 1280 and 390 (playwright.config.ts).
++
++const GENRE_NAMES = ["Country", "Pop", "Metal", "Rock", "Christmas", "Surprise Me"];
++
++const notes = (page: Page) => page.getByRole("textbox", { name: "Your notes" });
++const makeButton = (page: Page) => page.getByRole("button", { name: "Make my song" });
++const counter = (page: Page) => page.locator(".counter");
++const fieldErrors = (page: Page) => page.locator(".field-error");
++const tile = (page: Page, name: string) => page.locator("label.genre", { hasText: name });
++
++test.beforeEach(async ({ page }) => {
++  await page.goto("/");
++});
++
++test("shows the empty make page as in the mockup", async ({ page }) => {
++  await expect(page.getByRole("heading", { level: 1, name: "Turn your notes into a song" })).toBeVisible();
++  await expect(notes(page)).toBeVisible();
++  await expect(notes(page)).toHaveValue("");
++  await expect(page.getByText("Paste meeting notes, a doc, anything long and messy. At least 200 characters.")).toBeVisible();
++  await expect(counter(page)).toHaveText("0 / 100,000");
++
++  const group = page.getByRole("radiogroup", { name: "Pick a genre" });
++  await expect(group).toBeVisible();
++  const radios = group.getByRole("radio");
++  await expect(radios).toHaveCount(6);
++  for (const name of GENRE_NAMES) {
++    const radio = group.getByRole("radio", { name, exact: true });
++    await expect(radio).not.toBeChecked();
++    await expect(tile(page, name).locator("svg.icon")).toHaveCount(1);
++  }
++  await expect(makeButton(page)).toBeEnabled();
++  await expect(fieldErrors(page)).toHaveCount(0);
++});
++
++test("pasting 1,234 characters reads '1,234 / 100,000'", async ({ page }) => {
++  await notes(page).fill("x".repeat(1234));
++  await expect(counter(page)).toHaveText("1,234 / 100,000");
++});
++
++test("picking Pop by click, then Metal by arrow key, leaves only Metal picked with a focus ring", async ({ page }) => {
++  await page.getByRole("radio", { name: "Pop", exact: true }).click();
++  await expect(page.getByRole("radio", { name: "Pop", exact: true })).toBeChecked();
++
++  await page.keyboard.press("ArrowRight");
++  const metal = page.getByRole("radio", { name: "Metal", exact: true });
++  await expect(metal).toBeChecked();
++  await expect(metal).toBeFocused();
++  await expect(page.getByRole("radio", { checked: true })).toHaveCount(1);
++
++  const outline = await tile(page, "Metal").evaluate((el) => {
++    const s = getComputedStyle(el);
++    return { style: s.outlineStyle, width: parseFloat(s.outlineWidth) };
++  });
++  expect(outline.style).not.toBe("none");
++  expect(outline.width).toBeGreaterThan(0);
++});
++
++test("an empty box shows the get-started error under the box", async ({ page }) => {
++  await makeButton(page).click();
++  const message = "Paste your notes or drop in a document to get started.";
++  await expect(page.getByText(message)).toBeVisible();
++  await expect(notes(page)).toHaveAttribute("aria-invalid", "true");
++  await expect(notes(page)).toHaveAccessibleDescription(new RegExp(message.replace(/\./g, "\\.")));
++
++  const boxBottom = (await notes(page).boundingBox())!.y;
++  const errorTop = (await page.getByText(message).boundingBox())!.y;
++  expect(errorTop).toBeGreaterThan(boxBottom);
++});
++
++test("84 characters shows the too-short error with the count", async ({ page }) => {
++  await notes(page).fill("standup: ship the thing friday. jo out tues. coffee machine broken again lol".padEnd(84, "!"));
++  await expect(counter(page)).toHaveText("84 / 100,000");
++  await makeButton(page).click();
++  await expect(
++    page.getByText("Add a bit more — we need at least 200 characters to find the takeaways. You have 84."),
++  ).toBeVisible();
++});
++
++test("100,001 characters shows the too-long error", async ({ page }) => {
++  await notes(page).fill("y".repeat(100_001));
++  await expect(counter(page)).toHaveText("100,001 / 100,000");
++  await makeButton(page).click();
++  await expect(
++    page.getByText("That's 100,001 characters. The limit is 100,000 — trim it, or split it into two songs."),
++  ).toBeVisible();
++});
++
++test("valid notes with no genre shows only the genre error", async ({ page }) => {
++  await notes(page).fill("z".repeat(300));
++  await makeButton(page).click();
++  await expect(page.getByText("Pick a genre for your song.")).toBeVisible();
++  await expect(fieldErrors(page)).toHaveCount(1);
++  await expect(notes(page)).not.toHaveAttribute("aria-invalid", "true");
++});
++
++test("exactly 200 and exactly 100,000 characters give no length error", async ({ page }) => {
++  await tile(page, "Rock").click();
++  for (const n of [200, 100_000]) {
++    await notes(page).fill("a".repeat(n));
++    await makeButton(page).click();
++    await expect(fieldErrors(page)).toHaveCount(0);
++  }
++});
++
++test("250 characters of symbols, line breaks and odd spacing are accepted", async ({ page }) => {
++  const messy = "#$%^&*()  \n\n\t  ~~ -- !!! ??? <> {} [] |\\ ''\"\" ;: ,. @@ \n   ".repeat(10).slice(0, 250);
++  await notes(page).fill(messy);
++  await expect(counter(page)).toHaveText("250 / 100,000");
++  await tile(page, "Christmas").click();
++  await makeButton(page).click();
++  await expect(fieldErrors(page)).toHaveCount(0);
++});
++
++test("a field error clears once the field is fixed", async ({ page }) => {
++  await makeButton(page).click();
++  await expect(fieldErrors(page)).toHaveCount(2);
++  await notes(page).fill("a".repeat(200));
++  await tile(page, "Country").click();
++  await expect(fieldErrors(page)).toHaveCount(0);
++});
++
++test("every control works by keyboard", async ({ page }) => {
++  const focused: string[] = [];
++  for (let i = 0; i < 6; i++) {
++    await page.keyboard.press("Tab");
++    focused.push(
++      await page.evaluate(() => {
++        const el = document.activeElement as HTMLElement | null;
++        if (!el) return "";
++        return `${el.tagName.toLowerCase()}:${el.getAttribute("type") ?? ""}:${el.textContent?.trim() ?? ""}`;
++      }),
++    );
++  }
++  // Brand link, notes box, one tab stop for the genre group, the make button.
++  expect(focused.some((f) => f.startsWith("a:") && f.includes("Notes to Song"))).toBe(true);
++  expect(focused.some((f) => f.startsWith("textarea:"))).toBe(true);
++  expect(focused.filter((f) => f.startsWith("input:radio")).length).toBe(1);
++  expect(focused.some((f) => f.startsWith("button:") && f.includes("Make my song"))).toBe(true);
++
++  // Pick a genre and submit, all by keyboard.
++  await notes(page).focus();
++  await page.keyboard.type("k".repeat(210));
++  await page.keyboard.press("Tab");
++  await page.keyboard.press("Space");
++  await expect(page.getByRole("radio", { name: "Country", exact: true })).toBeChecked();
++  await page.keyboard.press("Tab");
++  await expect(makeButton(page)).toBeFocused();
++  await page.keyboard.press("Enter");
++  await expect(fieldErrors(page)).toHaveCount(0);
++});
++
++test("nothing is cut off, targets are at least 44 px and text meets AA contrast", async ({ page }) => {
++  // Show the error state too, so its text is checked.
++  await notes(page).fill("short");
++  await makeButton(page).click();
++  await expect(fieldErrors(page)).toHaveCount(2);
++
++  const overflow = await page.evaluate(
++    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
++  );
++  expect(overflow).toBeLessThanOrEqual(0);
++
++  const vw = page.viewportSize()!.width;
++  for (const name of GENRE_NAMES) {
++    const box = (await tile(page, name).boundingBox())!;
++    expect(box.height).toBeGreaterThanOrEqual(44);
++    expect(box.width).toBeGreaterThanOrEqual(44);
++    expect(box.x).toBeGreaterThanOrEqual(0);
++    expect(box.x + box.width).toBeLessThanOrEqual(vw);
++  }
++  for (const loc of [makeButton(page), notes(page)]) {
++    const box = (await loc.boundingBox())!;
++    expect(box.height).toBeGreaterThanOrEqual(44);
++    expect(box.x).toBeGreaterThanOrEqual(0);
++    expect(box.x + box.width).toBeLessThanOrEqual(vw);
++  }
++
++  // Pick a tile so the picked colours are checked as well.
++  await tile(page, "Pop").click();
++
++  const failures = await page.evaluate(() => {
++    const parse = (c: string) => {
++      const m = c.match(/rgba?\(([^)]+)\)/);
++      if (!m) return null;
++      const [r, g, b, a = 1] = m[1].split(/[ ,/]+/).filter(Boolean).map(Number);
++      return { r, g, b, a };
++    };
++    const lum = ({ r, g, b }: { r: number; g: number; b: number }) => {
++      const f = (v: number) => {
++        const s = v / 255;
++        return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
++      };
++      return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
++    };
++    const background = (el: Element | null) => {
++      for (let e = el; e; e = e.parentElement) {
++        const c = parse(getComputedStyle(e).backgroundColor);
++        if (c && c.a > 0) return c;
++      }
++      return { r: 255, g: 255, b: 255, a: 1 };
++    };
++    const selectors = [
++      "h1",
++      ".page-head p",
++      ".field-label",
++      ".field-hint",
++      ".counter",
++      ".field-error",
++      "label.genre",
++      ".btn-make",
++      ".brand",
++    ];
++    const out: string[] = [];
++    for (const sel of selectors) {
++      for (const el of Array.from(document.querySelectorAll(sel))) {
++        const fg = parse(getComputedStyle(el).color)!;
++        const bg = background(el);
++        const [l1, l2] = [lum(fg), lum(bg)].sort((a, b) => b - a);
++        const ratio = (l1 + 0.05) / (l2 + 0.05);
++        if (ratio < 4.5) out.push(`${sel} ${ratio.toFixed(2)}`);
++      }
++    }
++    return out;
++  });
++  expect(failures).toEqual([]);
++});
+diff --git a/tests/unit/notes.test.ts b/tests/unit/notes.test.ts
+new file mode 100644
+index 0000000..c80a32c
+--- /dev/null
++++ b/tests/unit/notes.test.ts
+@@ -0,0 +1,96 @@
++import { describe, expect, it } from "vitest";
++
++import { GENRES, isGenreId } from "@/lib/shared/genres";
++import { NOTES_MAX_CHARS, NOTES_MIN_CHARS } from "@/lib/shared/limits";
++import { MESSAGES, notesMessage } from "@/lib/shared/messages";
++import { checkNotes, countChars, formatCounter } from "@/lib/shared/notes";
++
++// STR-1: the notes checks live in lib/shared so the server can reuse them (REQ-1, REQ-3).
++
++const text = (n: number, ch = "a") => ch.repeat(n);
++
++describe("limits", () => {
++  it("holds notes to 200–100,000 characters (REQ-1 AC3, AC4)", () => {
++    expect(NOTES_MIN_CHARS).toBe(200);
++    expect(NOTES_MAX_CHARS).toBe(100_000);
++  });
++});
++
++describe("countChars and formatCounter (REQ-1 AC5)", () => {
++  it("counts 1,234 pasted characters as '1,234 / 100,000'", () => {
++    expect(countChars(text(1234))).toBe(1234);
++    expect(formatCounter(countChars(text(1234)))).toBe("1,234 / 100,000");
++  });
++
++  it("reads '0 / 100,000' when empty and uses comma thousands", () => {
++    expect(formatCounter(0)).toBe("0 / 100,000");
++    expect(formatCounter(999)).toBe("999 / 100,000");
++    expect(formatCounter(38412)).toBe("38,412 / 100,000");
++    expect(formatCounter(100001)).toBe("100,001 / 100,000");
++  });
++
++  it("counts characters as given: whitespace and line breaks count, an emoji is one character", () => {
++    expect(countChars("  a\n b\t ")).toBe(8);
++    expect(countChars("🎵🎵")).toBe(2);
++  });
++});
++
++describe("checkNotes", () => {
++  it("reports an empty box (REQ-1 AC2)", () => {
++    expect(checkNotes("")).toEqual({ code: "notes_empty" });
++  });
++
++  it("reports 84 characters as too short with the count (REQ-1 AC3)", () => {
++    expect(checkNotes(text(84))).toEqual({ code: "notes_too_short", count: 84 });
++  });
++
++  it("reports 100,001 characters as too long with the count (REQ-1 AC4)", () => {
++    expect(checkNotes(text(100_001))).toEqual({ code: "notes_too_long", count: 100_001 });
++  });
++
++  it("accepts exactly 200 and exactly 100,000 characters", () => {
++    expect(checkNotes(text(200))).toBeNull();
++    expect(checkNotes(text(100_000))).toBeNull();
++  });
++
++  it("rejects 199 characters", () => {
++    expect(checkNotes(text(199))).toEqual({ code: "notes_too_short", count: 199 });
++  });
++
++  it("accepts 250 characters of symbols, line breaks and odd spacing (REQ-1 AC6)", () => {
++    const messy = "#$%^&*()  \n\n\t  ~~ -- !!! ??? <> {} [] |\\ ''\"\" ;: ,. @@ \r\n   ".repeat(10).slice(0, 250);
++    expect(countChars(messy)).toBe(250);
++    expect(checkNotes(messy)).toBeNull();
++  });
++});
++
++describe("messages, word for word from the PRD", () => {
++  it("has the four field errors", () => {
++    expect(notesMessage({ code: "notes_empty" })).toBe("Paste your notes or drop in a document to get started.");
++    expect(notesMessage({ code: "notes_too_short", count: 84 })).toBe(
++      "Add a bit more — we need at least 200 characters to find the takeaways. You have 84.",
++    );
++    expect(notesMessage({ code: "notes_too_long", count: 100_001 })).toBe(
++      "That's 100,001 characters. The limit is 100,000 — trim it, or split it into two songs.",
++    );
++    expect(MESSAGES.genreMissing).toBe("Pick a genre for your song.");
++  });
++
++  it("has the notes hint (REQ-1 AC1)", () => {
++    expect(MESSAGES.notesHint).toBe("Paste meeting notes, a doc, anything long and messy. At least 200 characters.");
++  });
++});
++
++describe("genres (REQ-3 AC1)", () => {
++  it("lists the six genres in order", () => {
++    expect(GENRES.map((g) => g.name)).toEqual(["Country", "Pop", "Metal", "Rock", "Christmas", "Surprise Me"]);
++    expect(new Set(GENRES.map((g) => g.id)).size).toBe(6);
++  });
++
++  it("knows a genre id from anything else", () => {
++    for (const g of GENRES) expect(isGenreId(g.id)).toBe(true);
++    expect(isGenreId("jazz")).toBe(false);
++    expect(isGenreId(null)).toBe(false);
++    expect(isGenreId("")).toBe(false);
++  });
++});

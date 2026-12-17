@@ -1,0 +1,195 @@
+"use client";
+
+// The make form: notes box, live counter and genre tiles. Pressing Make my song checks the form
+// in the browser (REQ-1, REQ-3), then sends the notes and genre to POST /api/songs. While the
+// server streams the stages, the progress screen takes the form's place (REQ-7, STR-5); the song
+// page opens on the last line. A failure brings the form back as it was. The server-error and
+// offline messages arrive in STR-6.
+import { useRouter } from "next/navigation";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+
+import type { GenreId } from "@/lib/shared/genres";
+import { ErrorReply, MadeReply } from "@/lib/shared/make-request";
+import { MESSAGES, notesMessage } from "@/lib/shared/messages";
+import { checkNotes, countChars, formatCounter } from "@/lib/shared/notes";
+import { STAGES, STREAM_TYPE, readMakeStream, type MakeOutcome, type StageId } from "@/lib/shared/stream-events";
+import { GenreTiles } from "./genre-tiles";
+import { Icon } from "./icon";
+import { ProgressScreen } from "./progress-screen";
+
+/** How long each stage stays current on the progress screen, at least (BUG-30). */
+const STAGE_HOLD_MS = 1500;
+
+async function send(notes: string, genre: GenreId, onStage: (stage: StageId) => void): Promise<MakeOutcome> {
+  try {
+    const res = await fetch("/api/songs", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: STREAM_TYPE },
+      body: JSON.stringify({ notes, genre }),
+    });
+    if (res.ok && res.body && (res.headers.get("content-type") ?? "").startsWith(STREAM_TYPE)) {
+      return await readMakeStream(res.body, onStage);
+    }
+    const body: unknown = await res.json();
+    const made = MadeReply.safeParse(body);
+    if (res.ok && made.success) return { code: made.data.code };
+    const failed = ErrorReply.safeParse(body);
+    return { error: failed.success ? failed.data.error.code : null };
+  } catch {
+    return { error: null };
+  }
+}
+
+export function MakeForm() {
+  const id = useId();
+  const notesId = `${id}-notes`;
+  const notesErrorId = `${id}-notes-error`;
+  const hintId = `${id}-notes-hint`;
+  const router = useRouter();
+
+  const [notes, setNotes] = useState("");
+  const [genre, setGenre] = useState<GenreId | null>(null);
+  const [notesError, setNotesError] = useState<string | null>(null);
+  const [genreError, setGenreError] = useState<string | null>(null);
+  const [alert, setAlert] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  // The progress screen: the genre being made and the index of the stage under way.
+  const [making, setMaking] = useState<{ genre: GenreId; current: number } | null>(null);
+  const sending = useRef(false);
+  const notesRef = useRef<HTMLTextAreaElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const refocus = useRef(false);
+  // Stage lines can arrive together, so each stage stays current for STAGE_HOLD_MS before the next
+  // shows (BUG-30). Stages wait their turn in `shown`; a new make or a failure bumps `round`, which
+  // drops what is still waiting. The make itself never waits.
+  const shown = useRef<Promise<void>>(Promise.resolve());
+  const round = useRef(0);
+
+  // When a failed make brings the form back, focus returns to the make button.
+  useEffect(() => {
+    if (making || !refocus.current) return;
+    refocus.current = false;
+    buttonRef.current?.focus();
+  }, [making]);
+
+  // If Next.js keeps this page while the song page shows, coming back shows the form, not the
+  // finished progress screen.
+  useEffect(
+    () => () => {
+      round.current += 1;
+      setMaking(null);
+    },
+    [],
+  );
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    // One press makes one song (REQ-7 AC2): a second submit while one is running does nothing.
+    if (sending.current) return;
+    const problem = checkNotes(notes);
+    const nextNotesError = problem ? notesMessage(problem) : null;
+    const nextGenreError = genre ? null : MESSAGES.genreMissing;
+    setNotesError(nextNotesError);
+    setGenreError(nextGenreError);
+    if (nextNotesError) notesRef.current?.focus();
+    if (nextNotesError || nextGenreError || !genre) return;
+
+    sending.current = true;
+    setBusy(true);
+    setAlert(null);
+    const picked = genre;
+    const mine = ++round.current;
+    shown.current = Promise.resolve();
+    const outcome = await send(notes, picked, (stage) => {
+      shown.current = shown.current.then(() => {
+        if (round.current !== mine) return;
+        setMaking({ genre: picked, current: STAGES.findIndex((s) => s.id === stage) });
+        return new Promise((resolve) => setTimeout(resolve, STAGE_HOLD_MS));
+      });
+    });
+    // The song page opens once the last stage has had its time.
+    if ("code" in outcome) await shown.current;
+    if (round.current !== mine) return;
+    if ("code" in outcome) {
+      // The notes are discarded once the takeaways are made (REQ-13 AC1). Next.js keeps this page
+      // alive in the background after navigating, so the form is emptied rather than left holding them.
+      // Every stage is checked while the song page opens.
+      setMaking({ genre: picked, current: STAGES.length });
+      setNotes("");
+      setGenre(null);
+      sending.current = false;
+      setBusy(false);
+      router.push(`/s/${outcome.code}`);
+      return;
+    }
+    // The progress screen closes; the notes and genre stay as they are (REQ-4 AC5, REQ-11 AC3).
+    round.current += 1;
+    refocus.current = true;
+    setMaking(null);
+    if (outcome.error === "no_takeaways") setAlert(MESSAGES.noTakeaways);
+    sending.current = false;
+    setBusy(false);
+  }
+
+  if (making) return <ProgressScreen genre={making.genre} current={making.current} />;
+
+  return (
+    <form className="make-form" noValidate onSubmit={submit}>
+      {alert ? (
+        <div className="alert" role="alert">
+          <Icon name="alert" />
+          <span className="alert-text">{alert}</span>
+        </div>
+      ) : null}
+      <div className="field">
+        <label className="field-label" htmlFor={notesId}>
+          Your notes
+        </label>
+        <textarea
+          ref={notesRef}
+          className="input notes"
+          id={notesId}
+          name="notes"
+          value={notes}
+          onChange={(event) => {
+            setNotes(event.target.value);
+            setNotesError(null);
+          }}
+          aria-invalid={notesError ? true : undefined}
+          aria-describedby={notesError ? `${notesErrorId} ${hintId}` : hintId}
+        />
+        {notesError ? (
+          <div className="field-error" id={notesErrorId}>
+            <Icon name="alert" small />
+            {notesError}
+          </div>
+        ) : null}
+        <div className="row row-between">
+          <span className="field-hint" id={hintId}>
+            {MESSAGES.notesHint}
+          </span>
+          <span className="counter">{formatCounter(countChars(notes))}</span>
+        </div>
+      </div>
+      <GenreTiles
+        name={`${id}-genre`}
+        value={genre}
+        onChange={(next) => {
+          setGenre(next);
+          setGenreError(null);
+        }}
+        error={genreError ?? undefined}
+      />
+      <button
+        ref={buttonRef}
+        className="btn btn-primary btn-lg btn-block btn-make"
+        type="submit"
+        disabled={busy}
+        aria-busy={busy ? true : undefined}
+      >
+        <Icon name="note" />
+        Make my song
+      </button>
+    </form>
+  );
+}

@@ -1,2 +1,32 @@
 .pod/screenshots/
 .DS_Store
+
+# dependencies
+/node_modules
+
+# next.js
+/.next/
+/out/
+/build
+next-env.d.ts
+*.tsbuildinfo
+
+# local data: PGlite database and local audio
+/.tmp/
+
+# tests
+/coverage
+/test-results/
+/playwright-report/
+/blob-report/
+
+# env files: only the example is committed
+.env*
+!.env.example
+
+# vercel
+.vercel
+
+# misc
+*.pem
+npm-debug.log*

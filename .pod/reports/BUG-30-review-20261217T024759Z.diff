@@ -1,0 +1,301 @@
+## Test changes: rule on each one ("C:/Users/MikeLee/AppData/Local/Temp/tmp.KOzl7R3m0D/policy/AGENTS.md", Rules for all work)
+
+### 6000498 Give the song page 15 s to open after a make (BUG-30)
+Why: the founder's BUG-30 decision keeps each of the four stages current for about 1.5 s, so a make with the instant fakes now takes about 6 s before the song page opens, past Playwright's 5 s default for toHaveURL. Six toHaveURL(SONG_URL) waits (progress-screen.spec.ts double-click/Enter test, song-lyrics.spec.ts, song-page.spec.ts x3, song-player.spec.ts) get { timeout: 15_000 }. No check is removed: each still requires the song page to open, with the same URL pattern and every assertion after it unchanged; only how long the wait may take is loosened, and 15 s stays far below the 300 s make limit.
+To pass as written: the song page would have to open within 5 s of pressing Make my song, so each of the four stages could be held at most about 1.2 s. That breaks the founder's 1.5 s minimum for BUG-30 and fails tests/e2e/progress-stages.spec.ts.
+
+Test-change: BUG-30 make now takes about 6 s with fakes, past the 5 s default wait
+
+diff --git a/tests/e2e/progress-screen.spec.ts b/tests/e2e/progress-screen.spec.ts
+index 2ec85df..e6cffb6 100644
+--- a/tests/e2e/progress-screen.spec.ts
++++ b/tests/e2e/progress-screen.spec.ts
+@@ -162,7 +162,7 @@ for (const how of ["double click", "Enter twice"] as const) {
+       await page.keyboard.press("Enter");
+       await page.keyboard.press("Enter");
+     }
+-    await expect(page).toHaveURL(SONG_URL);
++    await expect(page).toHaveURL(SONG_URL, { timeout: 15_000 });
+     await page.waitForTimeout(500);
+     expect(posts).toHaveLength(1);
+     const lines = await page.evaluate(() => window.__lines);
+diff --git a/tests/e2e/song-lyrics.spec.ts b/tests/e2e/song-lyrics.spec.ts
+index b94bec4..a80c9d7 100644
+--- a/tests/e2e/song-lyrics.spec.ts
++++ b/tests/e2e/song-lyrics.spec.ts
+@@ -32,7 +32,7 @@ test("making a Rock song shows the lyrics in labelled parts, at most 16 lines",
+   await page.getByRole("textbox", { name: "Your notes" }).fill(NOTES);
+   await page.locator("label.genre", { hasText: "Rock" }).click();
+   await page.getByRole("button", { name: "Make my song" }).click();
+-  await expect(page).toHaveURL(SONG_URL);
++  await expect(page).toHaveURL(SONG_URL, { timeout: 15_000 });
+ 
+   const card = page.locator(".card.lyrics");
+   await expect(card).toBeVisible();
+diff --git a/tests/e2e/song-page.spec.ts b/tests/e2e/song-page.spec.ts
+index 86abbaa..36a3ad1 100644
+--- a/tests/e2e/song-page.spec.ts
++++ b/tests/e2e/song-page.spec.ts
+@@ -43,7 +43,7 @@ test.describe("in Tokyo time", () => {
+     await tile(page, "Country").click();
+     await makeButton(page).click();
+ 
+-    await expect(page).toHaveURL(SONG_URL);
++    await expect(page).toHaveURL(SONG_URL, { timeout: 15_000 });
+     await expect(page.locator(".page-head .chip")).toHaveText("Country");
+ 
+     const made = page.locator(".page-head time");
+@@ -74,7 +74,7 @@ test("Surprise Me shows 'Surprise Me: {genre}' with one of the five", async ({ p
+   await notes(page).fill(NOTES);
+   await tile(page, "Surprise Me").click();
+   await makeButton(page).click();
+-  await expect(page).toHaveURL(SONG_URL);
++  await expect(page).toHaveURL(SONG_URL, { timeout: 15_000 });
+   const label = (await page.locator(".page-head .chip").textContent()) ?? "";
+   expect(label.startsWith("Surprise Me: ")).toBe(true);
+   expect(label.slice("Surprise Me: ".length)).toMatch(NAMED);
+@@ -108,7 +108,7 @@ test("one press makes one song: the button is disabled while the request runs",
+   await makeButton(page).click({ force: true }).catch(() => {});
+   await notes(page).press("Control+Enter").catch(() => {});
+   await page.locator("form").evaluate((form: HTMLFormElement) => form.requestSubmit());
+-  await expect(page).toHaveURL(SONG_URL);
++  await expect(page).toHaveURL(SONG_URL, { timeout: 15_000 });
+   expect(requests).toBe(1);
+ });
+ 
+diff --git a/tests/e2e/song-player.spec.ts b/tests/e2e/song-player.spec.ts
+index a821687..b8a8f0b 100644
+--- a/tests/e2e/song-player.spec.ts
++++ b/tests/e2e/song-player.spec.ts
+@@ -39,7 +39,7 @@ test("making a Pop song: the page plays the fixture MP3, shows m:ss / m:ss, and
+   await page.getByRole("textbox", { name: "Your notes" }).fill(NOTES);
+   await page.locator("label.genre", { hasText: "Pop" }).click();
+   await page.getByRole("button", { name: "Make my song" }).click();
+-  await expect(page).toHaveURL(SONG_URL);
++  await expect(page).toHaveURL(SONG_URL, { timeout: 15_000 });
+ 
+   await expect(player(page)).toBeVisible();
+   await expect(seek(page)).toBeVisible();
+
+## All commits and the whole change
+
+5b72727 Record the BUG-30 fix report (blocked)
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+
+abd6f7e Merge branch 'planning/mockup-one' into story/BUG-30
+
+25755a2 Test that each progress stage is current for about 1.5 s (BUG-30)
+Tests: BUG-30
+
+67b404a Hold each progress stage for 1.5 s so reading is current and announced (BUG-30)
+The make's reading stage has no work of its own, so its line arrives with the takeaways line and
+was replaced within milliseconds. The progress screen now queues stage lines and keeps each one
+current for at least 1.5 s; the song page opens when the last has had its time. A failure closes
+the screen at once. The make itself does not wait.
+
+6000498 Give the song page 15 s to open after a make (BUG-30)
+Why: the founder's BUG-30 decision keeps each of the four stages current for about 1.5 s, so a make with the instant fakes now takes about 6 s before the song page opens, past Playwright's 5 s default for toHaveURL. Six toHaveURL(SONG_URL) waits (progress-screen.spec.ts double-click/Enter test, song-lyrics.spec.ts, song-page.spec.ts x3, song-player.spec.ts) get { timeout: 15_000 }. No check is removed: each still requires the song page to open, with the same URL pattern and every assertion after it unchanged; only how long the wait may take is loosened, and 15 s stays far below the 300 s make limit.
+To pass as written: the song page would have to open within 5 s of pressing Make my song, so each of the four stages could be held at most about 1.2 s. That breaks the founder's 1.5 s minimum for BUG-30 and fails tests/e2e/progress-stages.spec.ts.
+
+Test-change: BUG-30 make now takes about 6 s with fakes, past the 5 s default wait
+
+91caaa7 Record the BUG-30 fix report (round 2)
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+
+
+diff --git a/components/make-form.tsx b/components/make-form.tsx
+index 2b1cc3d..af38598 100644
+--- a/components/make-form.tsx
++++ b/components/make-form.tsx
+@@ -17,6 +17,9 @@ import { GenreTiles } from "./genre-tiles";
+ import { Icon } from "./icon";
+ import { ProgressScreen } from "./progress-screen";
+ 
++/** How long each stage stays current on the progress screen, at least (BUG-30). */
++const STAGE_HOLD_MS = 1500;
++
+ async function send(notes: string, genre: GenreId, onStage: (stage: StageId) => void): Promise<MakeOutcome> {
+   try {
+     const res = await fetch("/api/songs", {
+@@ -56,6 +59,11 @@ export function MakeForm() {
+   const notesRef = useRef<HTMLTextAreaElement>(null);
+   const buttonRef = useRef<HTMLButtonElement>(null);
+   const refocus = useRef(false);
++  // Stage lines can arrive together, so each stage stays current for STAGE_HOLD_MS before the next
++  // shows (BUG-30). Stages wait their turn in `shown`; a new make or a failure bumps `round`, which
++  // drops what is still waiting. The make itself never waits.
++  const shown = useRef<Promise<void>>(Promise.resolve());
++  const round = useRef(0);
+ 
+   // When a failed make brings the form back, focus returns to the make button.
+   useEffect(() => {
+@@ -66,7 +74,13 @@ export function MakeForm() {
+ 
+   // If Next.js keeps this page while the song page shows, coming back shows the form, not the
+   // finished progress screen.
+-  useEffect(() => () => setMaking(null), []);
++  useEffect(
++    () => () => {
++      round.current += 1;
++      setMaking(null);
++    },
++    [],
++  );
+ 
+   async function submit(event: FormEvent<HTMLFormElement>) {
+     event.preventDefault();
+@@ -84,9 +98,18 @@ export function MakeForm() {
+     setBusy(true);
+     setAlert(null);
+     const picked = genre;
+-    const outcome = await send(notes, picked, (stage) =>
+-      setMaking({ genre: picked, current: STAGES.findIndex((s) => s.id === stage) }),
+-    );
++    const mine = ++round.current;
++    shown.current = Promise.resolve();
++    const outcome = await send(notes, picked, (stage) => {
++      shown.current = shown.current.then(() => {
++        if (round.current !== mine) return;
++        setMaking({ genre: picked, current: STAGES.findIndex((s) => s.id === stage) });
++        return new Promise((resolve) => setTimeout(resolve, STAGE_HOLD_MS));
++      });
++    });
++    // The song page opens once the last stage has had its time.
++    if ("code" in outcome) await shown.current;
++    if (round.current !== mine) return;
+     if ("code" in outcome) {
+       // The notes are discarded once the takeaways are made (REQ-13 AC1). Next.js keeps this page
+       // alive in the background after navigating, so the form is emptied rather than left holding them.
+@@ -100,6 +123,7 @@ export function MakeForm() {
+       return;
+     }
+     // The progress screen closes; the notes and genre stay as they are (REQ-4 AC5, REQ-11 AC3).
++    round.current += 1;
+     refocus.current = true;
+     setMaking(null);
+     if (outcome.error === "no_takeaways") setAlert(MESSAGES.noTakeaways);
+diff --git a/tests/e2e/progress-screen.spec.ts b/tests/e2e/progress-screen.spec.ts
+index 2ec85df..e6cffb6 100644
+--- a/tests/e2e/progress-screen.spec.ts
++++ b/tests/e2e/progress-screen.spec.ts
+@@ -162,7 +162,7 @@ for (const how of ["double click", "Enter twice"] as const) {
+       await page.keyboard.press("Enter");
+       await page.keyboard.press("Enter");
+     }
+-    await expect(page).toHaveURL(SONG_URL);
++    await expect(page).toHaveURL(SONG_URL, { timeout: 15_000 });
+     await page.waitForTimeout(500);
+     expect(posts).toHaveLength(1);
+     const lines = await page.evaluate(() => window.__lines);
+diff --git a/tests/e2e/progress-stages.spec.ts b/tests/e2e/progress-stages.spec.ts
+new file mode 100644
+index 0000000..61ad6b3
+--- /dev/null
++++ b/tests/e2e/progress-stages.spec.ts
+@@ -0,0 +1,49 @@
++import { expect, test } from "@playwright/test";
++
++// BUG-30 (REQ-7): every stage, starting with "Reading your notes", is the current stage and is
++// announced long enough for a screen reader. The fakes answer at once, so the stream's stage lines
++// arrive together; the progress screen still holds each stage for about 1.5 s, in order. A script
++// records every text the status region shows, with the time it appeared.
++
++const NOTES = [
++  "Christmas party planning, Dec 1.",
++  "The party moves to the 19th so the warehouse team can come.",
++  "Sam books the room and the caterer by Friday.",
++  "Everyone brings one wrapped gift under twenty dollars.",
++  "The playlist is Jo's job this year.",
++  "Next check-in is Monday at noon.",
++].join("\n");
++
++const ANNOUNCED = ["Reading your notes…", "Finding the takeaways…", "Writing the lyrics…", "Recording the song…"];
++
++declare global {
++  interface Window {
++    __announced: { t: number; text: string }[];
++  }
++}
++
++function recordStatus() {
++  window.__announced = [];
++  let last: string | null = null;
++  new MutationObserver(() => {
++    const text = document.querySelector(".making [role=status]")?.textContent ?? null;
++    if (text !== null && text !== last) window.__announced.push({ t: performance.now(), text });
++    last = text;
++  }).observe(document, { subtree: true, childList: true, characterData: true });
++}
++
++test("each stage, reading first, is current and announced for about 1.5 s before the next", async ({ page }) => {
++  await page.addInitScript(recordStatus);
++  await page.goto("/");
++  await page.getByRole("textbox", { name: "Your notes" }).fill(NOTES);
++  await page.locator("label.genre", { hasText: "Christmas" }).click();
++  await page.getByRole("button", { name: "Make my song" }).click();
++
++  await expect(page).toHaveURL(/\/s\/[A-Za-z0-9]{10}$/, { timeout: 15_000 });
++  const announced = await page.evaluate(() => window.__announced);
++  const stages = announced.filter((a) => ANNOUNCED.includes(a.text));
++  expect(stages.map((a) => a.text)).toEqual(ANNOUNCED);
++  for (let i = 1; i < stages.length; i++) {
++    expect(stages[i].t - stages[i - 1].t, `${stages[i - 1].text} held`).toBeGreaterThanOrEqual(1200);
++  }
++});
+diff --git a/tests/e2e/song-lyrics.spec.ts b/tests/e2e/song-lyrics.spec.ts
+index b94bec4..a80c9d7 100644
+--- a/tests/e2e/song-lyrics.spec.ts
++++ b/tests/e2e/song-lyrics.spec.ts
+@@ -32,7 +32,7 @@ test("making a Rock song shows the lyrics in labelled parts, at most 16 lines",
+   await page.getByRole("textbox", { name: "Your notes" }).fill(NOTES);
+   await page.locator("label.genre", { hasText: "Rock" }).click();
+   await page.getByRole("button", { name: "Make my song" }).click();
+-  await expect(page).toHaveURL(SONG_URL);
++  await expect(page).toHaveURL(SONG_URL, { timeout: 15_000 });
+ 
+   const card = page.locator(".card.lyrics");
+   await expect(card).toBeVisible();
+diff --git a/tests/e2e/song-page.spec.ts b/tests/e2e/song-page.spec.ts
+index 86abbaa..36a3ad1 100644
+--- a/tests/e2e/song-page.spec.ts
++++ b/tests/e2e/song-page.spec.ts
+@@ -43,7 +43,7 @@ test.describe("in Tokyo time", () => {
+     await tile(page, "Country").click();
+     await makeButton(page).click();
+ 
+-    await expect(page).toHaveURL(SONG_URL);
++    await expect(page).toHaveURL(SONG_URL, { timeout: 15_000 });
+     await expect(page.locator(".page-head .chip")).toHaveText("Country");
+ 
+     const made = page.locator(".page-head time");
+@@ -74,7 +74,7 @@ test("Surprise Me shows 'Surprise Me: {genre}' with one of the five", async ({ p
+   await notes(page).fill(NOTES);
+   await tile(page, "Surprise Me").click();
+   await makeButton(page).click();
+-  await expect(page).toHaveURL(SONG_URL);
++  await expect(page).toHaveURL(SONG_URL, { timeout: 15_000 });
+   const label = (await page.locator(".page-head .chip").textContent()) ?? "";
+   expect(label.startsWith("Surprise Me: ")).toBe(true);
+   expect(label.slice("Surprise Me: ".length)).toMatch(NAMED);
+@@ -108,7 +108,7 @@ test("one press makes one song: the button is disabled while the request runs",
+   await makeButton(page).click({ force: true }).catch(() => {});
+   await notes(page).press("Control+Enter").catch(() => {});
+   await page.locator("form").evaluate((form: HTMLFormElement) => form.requestSubmit());
+-  await expect(page).toHaveURL(SONG_URL);
++  await expect(page).toHaveURL(SONG_URL, { timeout: 15_000 });
+   expect(requests).toBe(1);
+ });
+ 
+diff --git a/tests/e2e/song-player.spec.ts b/tests/e2e/song-player.spec.ts
+index a821687..b8a8f0b 100644
+--- a/tests/e2e/song-player.spec.ts
++++ b/tests/e2e/song-player.spec.ts
+@@ -39,7 +39,7 @@ test("making a Pop song: the page plays the fixture MP3, shows m:ss / m:ss, and
+   await page.getByRole("textbox", { name: "Your notes" }).fill(NOTES);
+   await page.locator("label.genre", { hasText: "Pop" }).click();
+   await page.getByRole("button", { name: "Make my song" }).click();
+-  await expect(page).toHaveURL(SONG_URL);
++  await expect(page).toHaveURL(SONG_URL, { timeout: 15_000 });
+ 
+   await expect(player(page)).toBeVisible();
+   await expect(seek(page)).toBeVisible();

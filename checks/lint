@@ -1,3 +1,20 @@
 #!/usr/bin/env bash
-printf "fill in checks/lint\n" >&2
-exit 1
+# ESLint, Stylelint on app/**/*.css and scripts/check-structure.mjs (rules/nextjs.md, "Enforced by CI").
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+use_node_24() {
+    local major
+    major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo none)
+    [[ $major == 24 ]] && return 0
+    if [[ -s ${NVM_DIR:-$HOME/.nvm}/nvm.sh ]]; then
+        # shellcheck disable=SC1091
+        . "${NVM_DIR:-$HOME/.nvm}/nvm.sh"
+        nvm install >/dev/null && nvm use >/dev/null && return 0
+    fi
+    printf 'checks/lint: Node 24 is needed (found %s); install it or nvm\n' "$major" >&2
+    exit 1
+}
+use_node_24
+npm ci --no-audit --no-fund
+npm run lint

@@ -34,6 +34,10 @@ Engineering approved 2026-12-15: the founder said "Yes, looks right" to the Simp
 Stories stop, 2026-12-15. Pace: build straight through (no planned stops in a batch; a demo is offered at each batch's end).
 Full tests: on GitHub, for every pull request.
 Build approved 2026-12-15: the founder approved the story order STR-0 to STR-15 as written and said "build".
+Batch one, STR-0, 2026-12-15: the founder approved allowlisting the test fixture literal in the secret scan ("Yes, allowlist it"): add a .gitleaks.toml that extends gitleaks' default config and allowlists only the exact literal 0123456789abcdef, and remove .gitleaksignore. No other scan exception is approved.
+Batch one, STR-4, 2026-12-16: the founder chose "Build with the fake". STR-4 is built and tested against the fake music service; the real ElevenLabs code is written but not called. The Eleven Music timing check (95% within 2 minutes) moves to just before release, once the API keys exist.
+Batch one stop, 2026-12-16: after the demo the founder chose to fix both open mockup differences now ("Both"): BUG-16 (Make your own belongs in the app bar as a text link, per the mockup) and BUG-30 (the first progress stage must show as current before the second).
+BUG-30, 2026-12-16: the founder agreed ("Yes, 1.5 s") that the progress screen keeps each stage on screen for a minimum of about 1.5 seconds before showing the next, with later stages queued in order. Display only: the make itself does not wait.
 
 ## Users
 
