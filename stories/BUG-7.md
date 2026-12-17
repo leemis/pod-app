@@ -14,4 +14,4 @@ Anything beyond this one correction.
 | Case | Kind | Expected |
 | After the fix | works | The layout and rule 14 agree |
 ## Notes
-Founder picks: use a drizzle-kit release that writes folders, or have the spec role correct rule 14 and the tree. Reviewer rated it over the 30% bar for migration findings.
+Founder picked 2026-12-17: keep the flat layout ("Keep flat, fix rule"). The fix corrects rule 14 in rules/nextjs.md and the folder tree in docs/spec.md; no code, migration or test changes. Reviewer rated it over the 30% bar for migration findings.
