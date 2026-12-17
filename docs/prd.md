@@ -44,6 +44,7 @@ BUG-38, 2026-12-17: the founder chose "Turn it off": the Next.js agent-instructi
 Secret-scan exceptions, 2026-12-17: the founder chose "Ask each time". No role adds a scan exception on its own; each one is asked of the founder, naming the literal and the file. The founder said yes to protecting the scan config ("Yes, add it"): the scan-config check in .github/workflows/scan-config.yml fails any pull request that changes .gitleaks.toml, .github/CODEOWNERS or itself, and GitHub ruleset "Scan config is the founder's" requires it, with repository admins as the only bypass. Proven with throwaway PR #20 (blocked, never merged).
 Merging, 2026-12-17: the founder said "please merge everything moving forward": the orchestrator merges pull requests into batches and main itself once their checks pass. Releases to production are still asked.
 Dependabot, 2026-12-17: the founder left PRs #14 to #17 unmerged; under the standing merge answer the orchestrator merged the two minor bumps (#14 elevenlabs-js, #15 obscenity) and closed the two major ones (#16 TypeScript 7 conflicts with the TypeScript 6 pin and fails checks; #17 @types/node 26 does not match the Node 24 runtime). Dependabot now ignores major bumps of those two packages.
+Backlog, 2026-12-17: the founder said "only fix high and critical, log the rest". Bugs of medium or low severity stay filed in stories/ and get no fix role; only high and critical bugs are fixed. The BUG-7 and BUG-38 picks stay recorded for whenever those files are next touched.
 
 ## Users
 
