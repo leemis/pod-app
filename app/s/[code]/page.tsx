@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { AudioPlayer } from "@/components/audio-player";
+import { CopyLink } from "@/components/copy-link";
 import { SongMadeAt } from "@/components/song-made-at";
 import { SongLyrics } from "@/components/song-lyrics";
 import { SongTakeaways } from "@/components/song-takeaways";
@@ -43,7 +44,11 @@ async function Song({ params }: Props) {
       </div>
       <div className="song-grid">
         <div className="stack">
-          <AudioPlayer src={song.audioUrl ?? ""}genre={song.genre} takeawayCount={song.takeaways.length} />
+          <AudioPlayer src={song.audioUrl ?? ""} genre={song.genre} takeawayCount={song.takeaways.length}>
+            <div className="actions">
+              <CopyLink code={song.code} />
+            </div>
+          </AudioPlayer>
           <SongTakeaways takeaways={song.takeaways} />
         </div>
         {song.lyrics && <SongLyrics parts={song.lyrics} />}

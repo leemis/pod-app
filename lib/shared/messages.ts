@@ -23,6 +23,10 @@ export const MESSAGES = {
   // REQ-11 AC5
   audioFailed: "The song didn't load.",
   tryAgain: "Try again",
+  // REQ-9 AC1: the toast after Copy link
+  linkCopied: "Link copied",
+  // REQ-9 AC2: the field shown when the browser blocks copying
+  copyBlocked: "Copy this link to share your song.",
 } as const;
 
 export function notesMessage(problem: NotesProblem): string {
