@@ -19,6 +19,13 @@
 textarea.notes { min-height: 240px; resize: vertical; }
 .counter { font-size: var(--text-sm); color: var(--color-ink-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
+/* Drop area (docs/mockup.html#maker-make-file) */
+.drop { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); padding: var(--space-4); border: var(--border-width) dashed var(--color-line-strong); border-radius: var(--radius-lg); background: var(--color-surface); }
+.drop-body { flex: 1; min-width: 180px; }
+.drop-body .progress { margin-top: var(--space-2); }
+.drop-title { font-weight: var(--font-weight-medium); overflow-wrap: anywhere; }
+.drop.has-file { border-style: solid; border-color: var(--color-line); }
+
 /* Genre tiles: the mockup's fieldset and legend, without inline styles (rule 33) */
 .genre-group { min-width: 0; margin: 0; padding: 0; border: 0; }
 .genre-group legend { margin-bottom: var(--space-3); padding: 0; }
@@ -82,6 +89,7 @@ textarea.notes { min-height: 240px; resize: vertical; }
   .appbar .btn .icon { display: none; }
   .genres { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .actions { grid-template-columns: minmax(0, 1fr); }
+  .drop .btn { width: 100%; }
   /* On a phone the main action stays in thumb reach while the form scrolls. */
   .btn-make { position: sticky; bottom: var(--space-3); z-index: 1; }
 }

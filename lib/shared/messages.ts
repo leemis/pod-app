@@ -27,6 +27,10 @@ export const MESSAGES = {
   linkCopied: "Link copied",
   // REQ-9 AC2: the field shown when the browser blocks copying
   copyBlocked: "Copy this link to share your song.",
+  // REQ-2 AC4–AC6: a dropped document that can't be read
+  fileType: (ext: string) => `We can't read .${ext} files. Use a .txt, .md, .docx or .pdf file.`,
+  fileTooBig: "That file is over 10 MB. Try a smaller file, or paste the text instead.",
+  fileNoText: "We couldn't find any text in that file. If it's a scan, paste the text instead.",
 } as const;
 
 export function notesMessage(problem: NotesProblem): string {
