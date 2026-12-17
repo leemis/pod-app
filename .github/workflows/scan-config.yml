@@ -1,0 +1,25 @@
+name: Scan config
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  scan-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The secret-scan exceptions change only with the founder's bypass
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          changed=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA" -- .gitleaks.toml .github/CODEOWNERS .github/workflows/scan-config.yml)
+          if [ -n "$changed" ]; then
+            printf '::error::this pull request changes %s; only the founder may merge it, with the bypass button\n' "$(printf '%s' "$changed" | tr '\n' ' ')"
+            exit 1
+          fi
+          echo "scan config unchanged"
