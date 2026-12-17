@@ -1,0 +1,455 @@
+5ec6cb7 Add the tests for Copy link (STR-7)
+Tests: STR-7
+
+80bbb68 Add Copy link with the Link copied toast and the copy-blocked field (STR-7)
+
+
+diff --git a/README.md b/README.md
+index d4bb907..0fca424 100644
+--- a/README.md
++++ b/README.md
+@@ -27,6 +27,8 @@ The seed adds two song pages to walk: `/s/launchsync` (Country) and `/s/surprise
+ 
+ The fake music service returns `tests/fixtures/song.mp3`, 62 seconds of silence, so every song page has a working player (play/pause, seek, `0:00 / 1:02`). Without `BLOB_STORE_ID` the MP3s are kept in `.tmp/audio/` and served from `/api/dev/audio/<name>`, which answers 404 when a Blob store is connected. Seed songs get the same MP3; a database seeded before STR-4 keeps songs with no audio, which show "The song didn't load.", so start from a fresh database. Notes that start with `[fake-music:fail]` make the fake music service fail, and no song is saved. On Vercel the MP3 goes to Blob with a 91-day expiry (`ttlDays: 91`).
+ 
++**Copy link** on a song page copies the page's own address (for example `http://localhost:3000/s/launchsync`) and shows "Link copied". To see the fallback for a browser that blocks copying, deny the site's clipboard permission (or run `Object.defineProperty(navigator.clipboard, "writeText", { value: () => Promise.reject() })` in the devtools console) and press it again: the link appears selected in a read-only field.
++
+ After **Make my song** the progress screen shows the four stages as the server reports them. `POST /api/songs` sent with `Accept: application/x-ndjson` (as the make page does) streams one JSON line per stage (`{"stage":"reading"}`, `takeaways`, `lyrics`, `recording`), then `{"code":"…"}` or `{"error":{"code":"…"}}`; without that header it answers `201 {"code":"…"}` as before. With the fakes the stages pass in well under a second; notes starting with `[fake-music:fail]` bring the form back with the notes and genre as they were, "We couldn't make your song this time…" and **Try again**. To see "We can't reach the server…", go offline (browser devtools, Network → Offline) and press **Make my song**; go back online and **Try again** sends the same notes and genre. If the maker closes the tab before the song is ready, no song is saved (`song_abandoned` in the log). Each saved song logs `song_ready` with its milliseconds, for the 2-minute target (REQ-7 AC5).
+ 
+ | Setting | Needed |
+diff --git a/app/app.css b/app/app.css
+index cffbe51..603e0ff 100644
+--- a/app/app.css
++++ b/app/app.css
+@@ -62,6 +62,13 @@ textarea.notes { min-height: 240px; resize: vertical; }
+ .lyric-part { display: grid; gap: var(--space-1); }
+ .lyric-part .t-label { color: var(--color-ink-muted); }
+ .lyric-part p { margin: 0; overflow-wrap: anywhere; }
++.actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
++/* The copy-blocked field takes a row of its own under the buttons. */
++.actions .link-share { grid-column: 1 / -1; }
++.link-field { font-family: var(--font-mono); }
++/* Toasts float at the foot of the screen and let taps through around them. */
++.toast-wrap { position: fixed; inset: auto 0 0; z-index: 2; display: flex; justify-content: center; padding: 0 var(--space-4) var(--space-5); pointer-events: none; }
++.toast-wrap .toast { pointer-events: auto; }
+ .takeaway-num { display: grid; place-items: center; flex: none; width: var(--size-chip); height: var(--size-chip); border-radius: var(--radius-pill); background: var(--color-accent); color: var(--color-link); font-size: var(--text-xs); font-weight: var(--font-weight-bold); }
+ 
+ @media (max-width: 860px) {
+@@ -74,6 +81,7 @@ textarea.notes { min-height: 240px; resize: vertical; }
+   .appbar .btn { padding: 0 var(--space-3); }
+   .appbar .btn .icon { display: none; }
+   .genres { grid-template-columns: repeat(2, minmax(0, 1fr)); }
++  .actions { grid-template-columns: minmax(0, 1fr); }
+   /* On a phone the main action stays in thumb reach while the form scrolls. */
+   .btn-make { position: sticky; bottom: var(--space-3); z-index: 1; }
+ }
+diff --git a/app/s/[code]/page.tsx b/app/s/[code]/page.tsx
+index 4f8d5bf..e8583e9 100644
+--- a/app/s/[code]/page.tsx
++++ b/app/s/[code]/page.tsx
+@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
+ import { notFound } from "next/navigation";
+ import { Suspense } from "react";
+ import { AudioPlayer } from "@/components/audio-player";
++import { CopyLink } from "@/components/copy-link";
+ import { SongMadeAt } from "@/components/song-made-at";
+ import { SongLyrics } from "@/components/song-lyrics";
+ import { SongTakeaways } from "@/components/song-takeaways";
+@@ -43,7 +44,11 @@ async function Song({ params }: Props) {
+       </div>
+       <div className="song-grid">
+         <div className="stack">
+-          <AudioPlayer src={song.audioUrl ?? ""}genre={song.genre} takeawayCount={song.takeaways.length} />
++          <AudioPlayer src={song.audioUrl ?? ""} genre={song.genre} takeawayCount={song.takeaways.length}>
++            <div className="actions">
++              <CopyLink code={song.code} />
++            </div>
++          </AudioPlayer>
+           <SongTakeaways takeaways={song.takeaways} />
+         </div>
+         {song.lyrics && <SongLyrics parts={song.lyrics} />}
+diff --git a/components/audio-player.tsx b/components/audio-player.tsx
+index 9de367d..9f959ea 100644
+--- a/components/audio-player.tsx
++++ b/components/audio-player.tsx
+@@ -4,7 +4,7 @@
+ // and the elapsed and total time as m:ss. If the audio does not load it shows the REQ-11 AC5
+ // message with Try again (#teammate-audio-failed). Every control works by keyboard, pointer and
+ // touch, with 44 px targets (REQ-12 AC2).
+-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
++import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+ import { formatClock } from "@/lib/shared/format-time";
+ import { genreName, type NamedGenreId } from "@/lib/shared/genres";
+ import { MESSAGES } from "@/lib/shared/messages";
+@@ -12,7 +12,8 @@ import { GENRE_ICONS } from "./genre-tiles";
+ import { Icon } from "./icon";
+ import { ProgressBar } from "./progress-bar";
+ 
+-type Props = { src: string; genre: NamedGenreId; takeawayCount: number };
++/** children: the song's actions, shown at the foot of the player card as in the mockup. */
++type Props = { src: string; genre: NamedGenreId; takeawayCount: number; children?: ReactNode };
+ 
+ type Status = "loading" | "ready" | "failed";
+ 
+@@ -20,7 +21,7 @@ type Status = "loading" | "ready" | "failed";
+ const STEP = 5;
+ const BIG_STEP = 10;
+ 
+-export function AudioPlayer({ src, genre, takeawayCount }: Props) {
++export function AudioPlayer({ src, genre, takeawayCount, children }: Props) {
+   const audioRef = useRef<HTMLAudioElement>(null);
+   const playRef = useRef<HTMLButtonElement>(null);
+   const retried = useRef(false);
+@@ -174,6 +175,7 @@ export function AudioPlayer({ src, genre, takeawayCount }: Props) {
+           </div>
+         </div>
+       )}
++      {children}
+     </div>
+   );
+ }
+diff --git a/components/copy-link.tsx b/components/copy-link.tsx
+new file mode 100644
+index 0000000..5ec0369
+--- /dev/null
++++ b/components/copy-link.tsx
+@@ -0,0 +1,78 @@
++"use client";
++
++// Copy link (REQ-9, docs/mockup.html#maker-song and #maker-copy-blocked). Copies the address this
++// song page is served at and shows the "Link copied" toast. If the browser blocks copying, or has
++// no Clipboard API, the link is shown selected in a read-only field instead.
++import { useEffect, useRef, useState } from "react";
++import { MESSAGES } from "@/lib/shared/messages";
++import { Icon } from "./icon";
++import { TOAST_MS, Toast } from "./toast";
++
++type Props = { code: string };
++
++export function CopyLink({ code }: Props) {
++  const fieldRef = useRef<HTMLInputElement>(null);
++  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
++  const [toast, setToast] = useState<string | null>(null);
++  const [link, setLink] = useState("");
++  // Counts blocked presses, so each one selects the field again.
++  const [blocked, setBlocked] = useState(0);
++
++  useEffect(() => () => clearTimeout(timer.current), []);
++
++  useEffect(() => {
++    if (blocked === 0) return;
++    fieldRef.current?.focus();
++    fieldRef.current?.select();
++  }, [blocked]);
++
++  function showToast(message: string) {
++    clearTimeout(timer.current);
++    setToast(message);
++    timer.current = setTimeout(() => setToast(null), TOAST_MS);
++  }
++
++  function copy() {
++    const href = new URL(`/s/${code}`, window.location.origin).href;
++    setLink(href);
++    // A missing Clipboard API throws inside the promise, so it takes the same path as a refusal.
++    Promise.resolve()
++      .then(() => navigator.clipboard.writeText(href))
++      .then(
++        () => {
++          setBlocked(0);
++          showToast(MESSAGES.linkCopied);
++        },
++        () => {
++          clearTimeout(timer.current);
++          setToast(null);
++          setBlocked((n) => n + 1);
++        },
++      );
++  }
++
++  return (
++    <>
++      <button className="btn btn-secondary" type="button" onClick={copy}>
++        <Icon name="link" small />
++        Copy link
++      </button>
++      {blocked > 0 && (
++        <div className="field link-share">
++          <label className="field-label" htmlFor="song-link">
++            {MESSAGES.copyBlocked}
++          </label>
++          <input
++            ref={fieldRef}
++            className="input link-field"
++            id="song-link"
++            value={link}
++            readOnly
++            onFocus={(e) => e.currentTarget.select()}
++          />
++        </div>
++      )}
++      <Toast message={toast} />
++    </>
++  );
++}
+diff --git a/components/icon.tsx b/components/icon.tsx
+index 6f6420e..82ea3ec 100644
+--- a/components/icon.tsx
++++ b/components/icon.tsx
+@@ -47,6 +47,12 @@ const PATHS = {
+     </>
+   ),
+   check: <path d="M5 12l5 5L20 7" />,
++  link: (
++    <>
++      <path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1" />
++      <path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1" />
++    </>
++  ),
+   circle: <circle cx="12" cy="12" r="8" />,
+   play: <path d="M8 5v14l11-7z" />,
+   pause: (
+diff --git a/components/toast.tsx b/components/toast.tsx
+new file mode 100644
+index 0000000..1b9c6ac
+--- /dev/null
++++ b/components/toast.tsx
+@@ -0,0 +1,22 @@
++"use client";
++
++// A toast (docs/mockup.html#maker-song): one at a time, announced politely, gone after a few
++// seconds. The live region is always on the page so screen readers hear each new message.
++import { Icon } from "./icon";
++
++export const TOAST_MS = 4000;
++
++type Props = { message: string | null };
++
++export function Toast({ message }: Props) {
++  return (
++    <div className="toast-wrap" role="status">
++      {message && (
++        <div className="toast">
++          <Icon name="check" small />
++          <span className="toast-text">{message}</span>
++        </div>
++      )}
++    </div>
++  );
++}
+diff --git a/lib/shared/messages.ts b/lib/shared/messages.ts
+index 451fa88..ce30e04 100644
+--- a/lib/shared/messages.ts
++++ b/lib/shared/messages.ts
+@@ -23,6 +23,10 @@ export const MESSAGES = {
+   // REQ-11 AC5
+   audioFailed: "The song didn't load.",
+   tryAgain: "Try again",
++  // REQ-9 AC1: the toast after Copy link
++  linkCopied: "Link copied",
++  // REQ-9 AC2: the field shown when the browser blocks copying
++  copyBlocked: "Copy this link to share your song.",
+ } as const;
+ 
+ export function notesMessage(problem: NotesProblem): string {
+diff --git a/tests/e2e/copy-link.spec.ts b/tests/e2e/copy-link.spec.ts
+new file mode 100644
+index 0000000..6acc272
+--- /dev/null
++++ b/tests/e2e/copy-link.spec.ts
+@@ -0,0 +1,176 @@
++import { expect, test, type APIRequestContext, type BrowserContext, type Page } from "@playwright/test";
++
++// STR-7: Copy link on the song page (REQ-8 AC5, REQ-9, REQ-12), as in docs/mockup.html#maker-song
++// and #maker-copy-blocked. Runs at 1280 and 390 (playwright.config.ts).
++
++const NOTES = [
++  "Q1 launch sync, Dec 14.",
++  "The beta launch moves to Feb 3 so QA can finish the payments fixes.",
++  "Priya owns the onboarding checklist and the first draft is due Friday.",
++  "Support gets a shared inbox before launch day.",
++  "Dark mode is cut from this release.",
++  "Next sync is Tuesday at 10 AM.",
++].join("\n");
++
++const BLOCKED_LABEL = "Copy this link to share your song.";
++
++async function makeByApi(request: APIRequestContext, baseURL: string): Promise<string> {
++  const res = await request.post("/api/songs", { headers: { origin: baseURL }, data: { notes: NOTES, genre: "country" } });
++  expect(res.status()).toBe(201);
++  return (await res.json()).code;
++}
++
++async function openSong(page: Page, code: string) {
++  await page.goto(`/s/${code}`);
++  await expect(page.locator("ol.list > li.list-item").first()).toBeVisible();
++}
++
++async function allowClipboard(context: BrowserContext, baseURL: string) {
++  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: baseURL });
++}
++
++const copyButton = (page: Page) => page.getByRole("button", { name: "Copy link" });
++const toasts = (page: Page) => page.locator(".toast:visible");
++const readClipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
++
++async function expectFallbackField(page: Page, link: string) {
++  const field = page.getByRole("textbox", { name: BLOCKED_LABEL });
++  await expect(field).toBeVisible();
++  await expect(field).toHaveValue(link);
++  await expect(field).toHaveAttribute("readonly", "");
++  await expect(field).toBeFocused();
++  const selection = await field.evaluate((el: HTMLInputElement) => [el.selectionStart, el.selectionEnd]);
++  expect(selection).toEqual([0, link.length]);
++  await expect(toasts(page)).toHaveCount(0);
++}
++
++test("Copy link with clipboard permission copies the song's full link and shows 'Link copied'", async ({
++  page,
++  context,
++  request,
++  baseURL,
++}) => {
++  const code = await makeByApi(request, baseURL!);
++  await allowClipboard(context, baseURL!);
++  await openSong(page, code);
++
++  await copyButton(page).click();
++  await expect(toasts(page)).toHaveCount(1);
++  await expect(toasts(page)).toHaveText("Link copied");
++  await expect(page.getByRole("status").filter({ hasText: "Link copied" })).toHaveCount(1);
++  expect(await readClipboard(page)).toBe(`${baseURL}/s/${code}`);
++  await expect(page.getByRole("textbox", { name: BLOCKED_LABEL })).toHaveCount(0);
++});
++
++test("a rejected clipboard write shows the full link, selected, in a read-only field", async ({
++  page,
++  request,
++  baseURL,
++}) => {
++  const code = await makeByApi(request, baseURL!);
++  await page.addInitScript(() => {
++    Object.defineProperty(navigator.clipboard, "writeText", {
++      configurable: true,
++      value: () => Promise.reject(new DOMException("Write permission denied.", "NotAllowedError")),
++    });
++  });
++  await openSong(page, code);
++
++  await copyButton(page).click();
++  await expectFallbackField(page, `${baseURL}/s/${code}`);
++});
++
++test("a browser with no Clipboard API shows the same fallback field", async ({ page, request, baseURL }) => {
++  const code = await makeByApi(request, baseURL!);
++  await page.addInitScript(() => {
++    Object.defineProperty(Navigator.prototype, "clipboard", { configurable: true, get: () => undefined });
++  });
++  await openSong(page, code);
++
++  await copyButton(page).click();
++  await expectFallbackField(page, `${baseURL}/s/${code}`);
++});
++
++test("pressing Copy link twice shows one toast at a time and the link stays correct", async ({
++  page,
++  context,
++  request,
++  baseURL,
++}) => {
++  const code = await makeByApi(request, baseURL!);
++  await allowClipboard(context, baseURL!);
++  await openSong(page, code);
++
++  await copyButton(page).click();
++  await expect(toasts(page)).toHaveCount(1);
++  await copyButton(page).click();
++  await expect(toasts(page)).toHaveCount(1);
++  await expect(toasts(page)).toHaveText("Link copied");
++  await expect(page.locator(".toast")).toHaveCount(1);
++  expect(await readClipboard(page)).toBe(`${baseURL}/s/${code}`);
++});
++
++test("the toast goes away on its own", async ({ page, context, request, baseURL }) => {
++  const code = await makeByApi(request, baseURL!);
++  await allowClipboard(context, baseURL!);
++  await openSong(page, code);
++
++  await copyButton(page).click();
++  await expect(toasts(page)).toHaveCount(1);
++  await expect(toasts(page)).toHaveCount(0, { timeout: 10_000 });
++});
++
++test("by keyboard: Copy link is reachable, a 44 px target, and the fallback field is not cut off", async ({
++  page,
++  request,
++  baseURL,
++}) => {
++  const code = await makeByApi(request, baseURL!);
++  await page.addInitScript(() => {
++    Object.defineProperty(Navigator.prototype, "clipboard", { configurable: true, get: () => undefined });
++  });
++  await openSong(page, code);
++
++  const button = copyButton(page);
++  const box = (await button.boundingBox())!;
++  expect(box.height).toBeGreaterThanOrEqual(44);
++  expect(box.width).toBeGreaterThanOrEqual(44);
++
++  let reached = false;
++  for (let i = 0; i < 12 && !reached; i++) {
++    await page.keyboard.press("Tab");
++    reached = await button.evaluate((el) => el === document.activeElement);
++  }
++  expect(reached).toBe(true);
++  await page.keyboard.press("Enter");
++
++  const link = `${baseURL}/s/${code}`;
++  await expectFallbackField(page, link);
++
++  const vw = page.viewportSize()!.width;
++  const field = page.getByRole("textbox", { name: BLOCKED_LABEL });
++  for (const el of [field, page.getByText(BLOCKED_LABEL, { exact: true })]) {
++    const b = (await el.boundingBox())!;
++    expect(b.x).toBeGreaterThanOrEqual(0);
++    expect(b.x + b.width).toBeLessThanOrEqual(vw);
++  }
++  const overflow = await page.evaluate(
++    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
++  );
++  expect(overflow).toBeLessThanOrEqual(0);
++});
++
++test("on a phone width the toast fits on screen", async ({ page, context, request, baseURL }) => {
++  const code = await makeByApi(request, baseURL!);
++  await allowClipboard(context, baseURL!);
++  await openSong(page, code);
++
++  await copyButton(page).click();
++  const toast = toasts(page);
++  await expect(toast).toHaveCount(1);
++  const b = (await toast.boundingBox())!;
++  const vp = page.viewportSize()!;
++  expect(b.x).toBeGreaterThanOrEqual(0);
++  expect(b.x + b.width).toBeLessThanOrEqual(vp.width);
++  expect(b.y + b.height).toBeLessThanOrEqual(vp.height);
++});
+diff --git a/tests/unit/copy-link-messages.test.ts b/tests/unit/copy-link-messages.test.ts
+new file mode 100644
+index 0000000..86dd3e1
+--- /dev/null
++++ b/tests/unit/copy-link-messages.test.ts
+@@ -0,0 +1,13 @@
++import { describe, expect, it } from "vitest";
++import { MESSAGES } from "../../lib/shared/messages";
++
++// STR-7: the Copy link words, word for word from docs/prd.md REQ-9 (rule 28).
++describe("Copy link messages", () => {
++  it("the toast says 'Link copied' (REQ-9 AC1)", () => {
++    expect(MESSAGES.linkCopied).toBe("Link copied");
++  });
++
++  it("the fallback field says 'Copy this link to share your song.' (REQ-9 AC2)", () => {
++    expect(MESSAGES.copyBlocked).toBe("Copy this link to share your song.");
++  });
++});
