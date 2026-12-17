@@ -31,6 +31,8 @@ The fake music service returns `tests/fixtures/song.mp3`, 62 seconds of silence,
 
 After **Make my song** the progress screen shows the four stages as the server reports them. `POST /api/songs` sent with `Accept: application/x-ndjson` (as the make page does) streams one JSON line per stage (`{"stage":"reading"}`, `takeaways`, `lyrics`, `recording`), then `{"code":"…"}` or `{"error":{"code":"…"}}`; without that header it answers `201 {"code":"…"}` as before. With the fakes the stages pass in well under a second; notes starting with `[fake-music:fail]` bring the form back with the notes and genre as they were, "We couldn't make your song this time…" and **Try again**. To see "We can't reach the server…", go offline (browser devtools, Network → Offline) and press **Make my song**; go back online and **Try again** sends the same notes and genre. If the maker closes the tab before the song is ready, no song is saved (`song_abandoned` in the log). Each saved song logs `song_ready` with its milliseconds, for the 2-minute target (REQ-7 AC5).
 
+**Drop a document** on the make page reads a .txt or .md file in the browser (`lib/documents/`); the file itself is never sent, only its text, as the notes. Sample files to walk it are in `tests/fixtures/`: `notes-3kb.md` fills the box and shows its name with **Remove**; `notes-150.txt` then **Make my song** shows "…You have 150."; `blank.txt` shows the no-text message and `picture.png` the ".png" message, both leaving the box as it was. Any file over 10 MB shows the 10 MB message. .docx and .pdf are read from STR-9; until then they show the "We can't read" message.
+
 | Setting | Needed |
 | --- | --- |
 | `ANTHROPIC_API_KEY`, `ELEVENLABS_API_KEY` | always, unless `OUTSIDE_SERVICES=fake` |
