@@ -1,0 +1,4 @@
+# Only the founder may change the secret-scan exceptions and this file.
+# Pull requests that touch them need the founder's review or bypass to merge.
+/.gitleaks.toml @leemis
+/.github/CODEOWNERS @leemis
