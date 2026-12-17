@@ -1,7 +1,7 @@
-﻿"use client";
+"use client";
 
-// The make form: notes box, live counter and genre tiles. Pressing Make my song checks the form
-// in the browser (REQ-1, REQ-3), then sends the notes and genre to POST /api/songs. While the
+// The make form: notes box, live counter, drop area (STR-8) and genre tiles. Pressing Make my song
+// checks the form in the browser (REQ-1, REQ-3), then sends the notes and genre to POST /api/songs. While the
 // server streams the stages, the progress screen takes the form's place (REQ-7, STR-5); the song
 // page opens on the last line. A failure brings the form back as it was, with the REQ-11 message
 // and Try again, which sends the notes and genre again (STR-6).
