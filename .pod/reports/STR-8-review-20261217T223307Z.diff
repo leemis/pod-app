@@ -1,0 +1,1074 @@
+## Test changes: rule on each one ("C:/Users/MikeLee/AppData/Local/Temp/tmp.RHAQNmzNjW/policy/AGENTS.md", Rules for all work)
+
+### 650d4c1 Fix two type annotations in the STR-8 tests so tsc passes
+Why: tsc --noEmit rejects two generic annotations in the STR-8 tests: the unit test's file() helper takes Uint8Array (ArrayBufferLike), which TypeScript 6 does not accept as a BlobPart, and the e2e read gate declares ReadableStream<Uint8Array>, which does not match Blob.stream()'s ReadableStream<Uint8Array<ArrayBuffer>>. Both now say Uint8Array<ArrayBuffer>. No check is removed or loosened: every expect() line, input and expected value is unchanged; only the two type parameters differ.
+To pass as written: no application code can make these pass, because the errors are in the tests' own type annotations, which tsc checks whatever lib/documents does; the only way to keep them as written would be to loosen the project's strict type check, which breaks the rule that npm run types passes.
+
+Test-change: STR-8 type annotations only, so the type check passes
+
+diff --git a/tests/e2e/drop-document.spec.ts b/tests/e2e/drop-document.spec.ts
+index a2bb6c1..e02e240 100644
+--- a/tests/e2e/drop-document.spec.ts
++++ b/tests/e2e/drop-document.spec.ts
+@@ -171,7 +171,7 @@ test("while a file is read: 'Reading {name}…' and Make my song disabled", asyn
+     const stream = Blob.prototype.stream;
+     Blob.prototype.stream = function (this: Blob) {
+       const reader = stream.call(this).getReader();
+-      return new ReadableStream<Uint8Array>({
++      return new ReadableStream<Uint8Array<ArrayBuffer>>({
+         async pull(controller) {
+           await gate;
+           const chunk = await reader.read();
+diff --git a/tests/unit/documents.test.ts b/tests/unit/documents.test.ts
+index 3ea6067..fc50935 100644
+--- a/tests/unit/documents.test.ts
++++ b/tests/unit/documents.test.ts
+@@ -9,7 +9,7 @@ import { MESSAGES } from "../../lib/shared/messages";
+ // and #maker-file-error. The messages are word for word from docs/prd.md REQ-2 AC4–AC6 (rule 28).
+ 
+ const fixture = (name: string) => readFileSync(new URL(`../fixtures/${name}`, import.meta.url));
+-const file = (name: string, content: BlobPart[] | Uint8Array) =>
++const file = (name: string, content: BlobPart[] | Uint8Array<ArrayBuffer>) =>
+   new File(content instanceof Uint8Array ? [content] : content, name);
+ 
+ describe("document messages (REQ-2 AC4–AC6)", () => {
+
+### 5b47b4c Turn on file-chooser interception before each STR-8 drop-area test
+Why: the keyboard-and-touch test failed about one run in three at 390 because Playwright enables file-chooser interception only when waitForEvent(filechooser) is called, and a key press sent straight after can open the picker before interception is on, so no event arrives. The app's click and the file input's activation were logged on every failing run. Registering a filechooser listener in beforeEach turns interception on before any press. This only adds three lines; no check is removed or changed.
+
+Test-change: STR-8 add a filechooser listener so picker events are not missed
+
+ADDITIONS ONLY: no line removed or changed. Check that nothing added skips, returns early or deselects a test.
+diff --git a/tests/e2e/drop-document.spec.ts b/tests/e2e/drop-document.spec.ts
+index e02e240..b4b2228 100644
+--- a/tests/e2e/drop-document.spec.ts
++++ b/tests/e2e/drop-document.spec.ts
+@@ -70,6 +70,9 @@ async function expectRefused(page: Page, message: string) {
+ }
+ 
+ test.beforeEach(async ({ page }) => {
++  // Turns on Playwright's file-chooser interception before any press, so a picker opened by a key
++  // press right after waitForEvent is never missed.
++  page.on("filechooser", () => {});
+   await page.goto("/");
+   await expect(dropArea(page)).toContainText("Drop a document");
+ });
+
+### 3699f58 Reach Choose file with Shift+Tab from the notes, now that the drop area sits above them
+Why: the keyboard row checked that Tab from the notes box lands on Choose file, which assumed the drop area comes after the notes. The check now presses Shift+Tab from the notes instead; it still proves Choose file is a keyboard tab stop next to the notes and that Enter opens the picker. Nothing else in the test changes, and the 44 px, Remove and touch checks stay as they were.
+To pass as written: the drop area would have to sit between the notes and the genre tiles, so that Tab from the notes reaches Choose file. That breaks the locked STR-1 test "every control works by keyboard" (make-page.spec.ts) and the STR-6 keyboard test (make-failures.spec.ts), which press Tab from the notes and expect the genre group; both failed at 1280 and 390 with that order. The mockup's document states (#maker-make-file, #maker-make-reading) put the drop area above the notes with "Text added below", which keeps those tests passing.
+
+Test-change: STR-8 Choose file is before the notes in tab order, matching the mockup and the STR-1 and STR-6 keyboard tests
+
+diff --git a/tests/e2e/drop-document.spec.ts b/tests/e2e/drop-document.spec.ts
+index b4b2228..aa8bd58 100644
+--- a/tests/e2e/drop-document.spec.ts
++++ b/tests/e2e/drop-document.spec.ts
+@@ -240,9 +240,9 @@ test("making from a file sends only the notes text and genre: no multipart, no f
+ });
+ 
+ test("the drop area by keyboard and touch: Choose file reachable and 44 px", async ({ page }, testInfo) => {
+-  // Keyboard: Tab from the notes reaches Choose file, and Enter opens the file picker.
++  // Keyboard: Choose file is the tab stop just before the notes, and Enter opens the file picker.
+   await notes(page).focus();
+-  await page.keyboard.press("Tab");
++  await page.keyboard.press("Shift+Tab");
+   await expect(chooseFile(page)).toBeFocused();
+   const byKey = page.waitForEvent("filechooser");
+   await page.keyboard.press("Enter");
+
+## All commits and the whole change
+
+d1a3417 Add the tests for dropping a .txt or .md document (STR-8)
+Tests: STR-8
+
+650d4c1 Fix two type annotations in the STR-8 tests so tsc passes
+Why: tsc --noEmit rejects two generic annotations in the STR-8 tests: the unit test's file() helper takes Uint8Array (ArrayBufferLike), which TypeScript 6 does not accept as a BlobPart, and the e2e read gate declares ReadableStream<Uint8Array>, which does not match Blob.stream()'s ReadableStream<Uint8Array<ArrayBuffer>>. Both now say Uint8Array<ArrayBuffer>. No check is removed or loosened: every expect() line, input and expected value is unchanged; only the two type parameters differ.
+To pass as written: no application code can make these pass, because the errors are in the tests' own type annotations, which tsc checks whatever lib/documents does; the only way to keep them as written would be to loosen the project's strict type check, which breaks the rule that npm run types passes.
+
+Test-change: STR-8 type annotations only, so the type check passes
+
+5b47b4c Turn on file-chooser interception before each STR-8 drop-area test
+Why: the keyboard-and-touch test failed about one run in three at 390 because Playwright enables file-chooser interception only when waitForEvent(filechooser) is called, and a key press sent straight after can open the picker before interception is on, so no event arrives. The app's click and the file input's activation were logged on every failing run. Registering a filechooser listener in beforeEach turns interception on before any press. This only adds three lines; no check is removed or changed.
+
+Test-change: STR-8 add a filechooser listener so picker events are not missed
+
+8c7f705 Add the Drop a document area for .txt and .md files (STR-8)
+The make page reads a dropped or chosen .txt or .md file in the browser, puts its text in the
+notes box and shows the file name with Remove. Other types, files over 10 MB and files with no
+text show their REQ-2 messages and leave the box as it was. Make my song is disabled while a
+file is read. The file never reaches the server.
+
+f1f1058 Keep make-form.tsx and progress-bar.tsx in UTF-8 without a byte-order mark (STR-8)
+
+3699f58 Reach Choose file with Shift+Tab from the notes, now that the drop area sits above them
+Why: the keyboard row checked that Tab from the notes box lands on Choose file, which assumed the drop area comes after the notes. The check now presses Shift+Tab from the notes instead; it still proves Choose file is a keyboard tab stop next to the notes and that Enter opens the picker. Nothing else in the test changes, and the 44 px, Remove and touch checks stay as they were.
+To pass as written: the drop area would have to sit between the notes and the genre tiles, so that Tab from the notes reaches Choose file. That breaks the locked STR-1 test "every control works by keyboard" (make-page.spec.ts) and the STR-6 keyboard test (make-failures.spec.ts), which press Tab from the notes and expect the genre group; both failed at 1280 and 390 with that order. The mockup's document states (#maker-make-file, #maker-make-reading) put the drop area above the notes with "Text added below", which keeps those tests passing.
+
+Test-change: STR-8 Choose file is before the notes in tab order, matching the mockup and the STR-1 and STR-6 keyboard tests
+
+2687202 Put the drop area above the notes box, as in the mockup's document states (STR-8)
+
+
+diff --git a/README.md b/README.md
+index 0fca424..b9d5aa1 100644
+--- a/README.md
++++ b/README.md
+@@ -31,6 +31,8 @@ The fake music service returns `tests/fixtures/song.mp3`, 62 seconds of silence,
+ 
+ After **Make my song** the progress screen shows the four stages as the server reports them. `POST /api/songs` sent with `Accept: application/x-ndjson` (as the make page does) streams one JSON line per stage (`{"stage":"reading"}`, `takeaways`, `lyrics`, `recording`), then `{"code":"…"}` or `{"error":{"code":"…"}}`; without that header it answers `201 {"code":"…"}` as before. With the fakes the stages pass in well under a second; notes starting with `[fake-music:fail]` bring the form back with the notes and genre as they were, "We couldn't make your song this time…" and **Try again**. To see "We can't reach the server…", go offline (browser devtools, Network → Offline) and press **Make my song**; go back online and **Try again** sends the same notes and genre. If the maker closes the tab before the song is ready, no song is saved (`song_abandoned` in the log). Each saved song logs `song_ready` with its milliseconds, for the 2-minute target (REQ-7 AC5).
+ 
++**Drop a document** on the make page reads a .txt or .md file in the browser (`lib/documents/`); the file itself is never sent, only its text, as the notes. Sample files to walk it are in `tests/fixtures/`: `notes-3kb.md` fills the box and shows its name with **Remove**; `notes-150.txt` then **Make my song** shows "…You have 150."; `blank.txt` shows the no-text message and `picture.png` the ".png" message, both leaving the box as it was. Any file over 10 MB shows the 10 MB message. .docx and .pdf are read from STR-9; until then they show the "We can't read" message.
++
+ | Setting | Needed |
+ | --- | --- |
+ | `ANTHROPIC_API_KEY`, `ELEVENLABS_API_KEY` | always, unless `OUTSIDE_SERVICES=fake` |
+diff --git a/app/app.css b/app/app.css
+index 603e0ff..9bff08a 100644
+--- a/app/app.css
++++ b/app/app.css
+@@ -19,6 +19,13 @@
+ textarea.notes { min-height: 240px; resize: vertical; }
+ .counter { font-size: var(--text-sm); color: var(--color-ink-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+ 
++/* Drop area (docs/mockup.html#maker-make-file) */
++.drop { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); padding: var(--space-4); border: var(--border-width) dashed var(--color-line-strong); border-radius: var(--radius-lg); background: var(--color-surface); }
++.drop-body { flex: 1; min-width: 180px; }
++.drop-body .progress { margin-top: var(--space-2); }
++.drop-title { font-weight: var(--font-weight-medium); overflow-wrap: anywhere; }
++.drop.has-file { border-style: solid; border-color: var(--color-line); }
++
+ /* Genre tiles: the mockup's fieldset and legend, without inline styles (rule 33) */
+ .genre-group { min-width: 0; margin: 0; padding: 0; border: 0; }
+ .genre-group legend { margin-bottom: var(--space-3); padding: 0; }
+@@ -82,6 +89,7 @@ textarea.notes { min-height: 240px; resize: vertical; }
+   .appbar .btn .icon { display: none; }
+   .genres { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+   .actions { grid-template-columns: minmax(0, 1fr); }
++  .drop .btn { width: 100%; }
+   /* On a phone the main action stays in thumb reach while the form scrolls. */
+   .btn-make { position: sticky; bottom: var(--space-3); z-index: 1; }
+ }
+diff --git a/components/drop-area.tsx b/components/drop-area.tsx
+new file mode 100644
+index 0000000..48c959c
+--- /dev/null
++++ b/components/drop-area.tsx
+@@ -0,0 +1,153 @@
++"use client";
++
++// The "Drop a document" area (REQ-2): drop a file on it or press Choose file. The file is read here,
++// in the browser, and only its text is handed to the form (REQ-13 AC1). docs/mockup.html
++// #maker-make-reading, #maker-make-file and #maker-file-error.
++import { useEffect, useRef, useState, type DragEvent } from "react";
++
++import { documentMessage, DOCUMENT_ACCEPT, formatFileSize, readDocument } from "@/lib/documents/read-document";
++import { log } from "@/lib/log";
++import { Icon } from "./icon";
++import { ProgressBar } from "./progress-bar";
++
++export type AddedDocument = { name: string; size: number };
++
++export function DropArea({
++  added,
++  onAdded,
++  onRemove,
++  onReadingChange,
++}: {
++  /** The document whose text is in the notes box, if any. Kept by the form, so it outlives a failed make. */
++  added: AddedDocument | null;
++  onAdded: (text: string, document: AddedDocument) => void;
++  onRemove: () => void;
++  onReadingChange: (reading: boolean) => void;
++}) {
++  const [reading, setReading] = useState<{ name: string; progress: number } | null>(null);
++  const [error, setError] = useState<string | null>(null);
++  const inputRef = useRef<HTMLInputElement>(null);
++  const chooseRef = useRef<HTMLButtonElement>(null);
++  const focusChoose = useRef(false);
++  // Each read gets a number; a read that a newer one has replaced, or that ends after the area has
++  // gone, changes nothing.
++  const latest = useRef(0);
++
++  useEffect(
++    () => () => {
++      latest.current += 1;
++    },
++    [],
++  );
++
++  // After Remove, focus goes to Choose file, which takes Remove's place.
++  useEffect(() => {
++    if (added || !focusChoose.current) return;
++    focusChoose.current = false;
++    chooseRef.current?.focus();
++  }, [added]);
++
++  async function read(file: File) {
++    const mine = ++latest.current;
++    setError(null);
++    setReading({ name: file.name, progress: 0 });
++    onReadingChange(true);
++    let outcome: Awaited<ReturnType<typeof readDocument>>;
++    try {
++      outcome = await readDocument(file, (progress) => {
++        if (latest.current === mine) setReading({ name: file.name, progress });
++      });
++    } catch {
++      // The browser could not read the file at all (it was moved, or access was lost). The log names
++      // no file (rule 9).
++      log.error("document_read_failed", { code: "file_no_text" });
++      outcome = { problem: { code: "file_no_text" } };
++    }
++    if (latest.current !== mine) return;
++    setReading(null);
++    onReadingChange(false);
++    // A file that can't be read leaves the notes box, and any earlier file, as they were (REQ-2 AC4–AC6).
++    if ("problem" in outcome) setError(documentMessage(outcome.problem));
++    else onAdded(outcome.text, { name: file.name, size: file.size });
++  }
++
++  function allowDrop(event: DragEvent<HTMLDivElement>) {
++    event.preventDefault();
++    event.dataTransfer.dropEffect = "copy";
++  }
++
++  function drop(event: DragEvent<HTMLDivElement>) {
++    event.preventDefault();
++    const file = event.dataTransfer.files[0];
++    if (file) void read(file);
++  }
++
++  return (
++    <div className="stack">
++      <div
++        className={added || reading ? "drop has-file" : "drop"}
++        onDragEnter={allowDrop}
++        onDragOver={allowDrop}
++        onDrop={drop}
++      >
++        <span className="empty-icon">
++          <Icon name={added || reading ? "doc" : "upload"} />
++        </span>
++        <div className="drop-body" aria-live="polite">
++          {reading ? (
++            <>
++              <div className="drop-title">Reading {reading.name}…</div>
++              <ProgressBar value={reading.progress * 100} />
++            </>
++          ) : added ? (
++            <>
++              <div className="drop-title">{added.name}</div>
++              <div className="t-small t-muted">Text added below · {formatFileSize(added.size)}</div>
++            </>
++          ) : (
++            <>
++              <div className="drop-title">Drop a document</div>
++              <div className="t-small t-muted">.txt, .md, .docx or .pdf, up to 10 MB</div>
++            </>
++          )}
++        </div>
++        {reading ? null : added ? (
++          <button
++            className="btn btn-ghost"
++            type="button"
++            onClick={() => {
++              focusChoose.current = true;
++              setError(null);
++              onRemove();
++            }}
++          >
++            <Icon name="x" small />
++            Remove
++          </button>
++        ) : (
++          <button ref={chooseRef} className="btn btn-secondary" type="button" onClick={() => inputRef.current?.click()}>
++            Choose file
++          </button>
++        )}
++        <input
++          ref={inputRef}
++          type="file"
++          accept={DOCUMENT_ACCEPT}
++          hidden
++          onChange={(event) => {
++            const file = event.target.files?.[0];
++            // Emptied so that choosing the same file again reads it again.
++            event.target.value = "";
++            if (file) void read(file);
++          }}
++        />
++      </div>
++      {error ? (
++        <div className="field-error" role="alert">
++          <Icon name="alert" small />
++          {error}
++        </div>
++      ) : null}
++    </div>
++  );
++}
+diff --git a/components/icon.tsx b/components/icon.tsx
+index 82ea3ec..9248d27 100644
+--- a/components/icon.tsx
++++ b/components/icon.tsx
+@@ -54,6 +54,27 @@ const PATHS = {
+     </>
+   ),
+   circle: <circle cx="12" cy="12" r="8" />,
++  doc: (
++    <>
++      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
++      <path d="M14 3v5h5" />
++      <path d="M9 13h6" />
++      <path d="M9 17h6" />
++    </>
++  ),
++  upload: (
++    <>
++      <path d="M12 16V4" />
++      <path d="M7 9l5-5 5 5" />
++      <path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
++    </>
++  ),
++  x: (
++    <>
++      <path d="M6 6l12 12" />
++      <path d="M18 6 6 18" />
++    </>
++  ),
+   play: <path d="M8 5v14l11-7z" />,
+   pause: (
+     <>
+diff --git a/components/make-form.tsx b/components/make-form.tsx
+index 5de45d9..832923e 100644
+--- a/components/make-form.tsx
++++ b/components/make-form.tsx
+@@ -1,7 +1,7 @@
+ "use client";
+ 
+-// The make form: notes box, live counter and genre tiles. Pressing Make my song checks the form
+-// in the browser (REQ-1, REQ-3), then sends the notes and genre to POST /api/songs. While the
++// The make form: drop area (STR-8), notes box, live counter and genre tiles. Pressing Make my song
++// checks the form in the browser (REQ-1, REQ-3), then sends the notes and genre to POST /api/songs. While the
+ // server streams the stages, the progress screen takes the form's place (REQ-7, STR-5); the song
+ // page opens on the last line. A failure brings the form back as it was, with the REQ-11 message
+ // and Try again, which sends the notes and genre again (STR-6).
+@@ -13,6 +13,7 @@ import { ErrorReply, MadeReply } from "@/lib/shared/make-request";
+ import { MESSAGES, notesMessage } from "@/lib/shared/messages";
+ import { checkNotes, countChars, formatCounter } from "@/lib/shared/notes";
+ import { STAGES, STREAM_TYPE, readMakeStream, type MakeOutcome, type StageId } from "@/lib/shared/stream-events";
++import { DropArea, type AddedDocument } from "./drop-area";
+ import { GenreTiles } from "./genre-tiles";
+ import { Icon } from "./icon";
+ import { ProgressScreen } from "./progress-screen";
+@@ -70,6 +71,10 @@ export function MakeForm() {
+   const [genreError, setGenreError] = useState<string | null>(null);
+   const [alert, setAlert] = useState<Alert | null>(null);
+   const [busy, setBusy] = useState(false);
++  // The dropped document whose text is in the box (REQ-2 AC3), and whether one is being read (AC8).
++  // Kept here, not in the drop area, so a failed make brings it back as it was (REQ-11 AC3).
++  const [addedDoc, setAddedDoc] = useState<AddedDocument | null>(null);
++  const [reading, setReading] = useState(false);
+   // The progress screen: the genre being made and the index of the stage under way.
+   const [making, setMaking] = useState<{ genre: GenreId; current: number } | null>(null);
+   const sending = useRef(false);
+@@ -138,6 +143,7 @@ export function MakeForm() {
+       setMaking({ genre: picked, current: STAGES.length });
+       setNotes("");
+       setGenre(null);
++      setAddedDoc(null);
+       sending.current = false;
+       setBusy(false);
+       router.push(`/s/${outcome.code}`);
+@@ -168,6 +174,22 @@ export function MakeForm() {
+           ) : null}
+         </div>
+       ) : null}
++      {/* Above the notes box, as in docs/mockup.html#maker-make-file: the text it adds shows below it. */}
++      <DropArea
++        added={addedDoc}
++        onAdded={(text, added) => {
++          // The document's text replaces the box's content (REQ-2 AC3) and is checked like typed notes (AC7).
++          setNotes(text);
++          setNotesError(null);
++          setAddedDoc(added);
++        }}
++        onRemove={() => {
++          setAddedDoc(null);
++          setNotes("");
++          setNotesError(null);
++        }}
++        onReadingChange={setReading}
++      />
+       <div className="field">
+         <label className="field-label" htmlFor={notesId}>
+           Your notes
+@@ -211,8 +233,8 @@ export function MakeForm() {
+         ref={buttonRef}
+         className="btn btn-primary btn-lg btn-block btn-make"
+         type="submit"
+-        disabled={busy}
+-        aria-busy={busy ? true : undefined}
++        disabled={busy || reading}
++        aria-busy={busy || reading ? true : undefined}
+       >
+         <Icon name="note" />
+         Make my song
+diff --git a/components/progress-bar.tsx b/components/progress-bar.tsx
+index bf661a1..b7344f0 100644
+--- a/components/progress-bar.tsx
++++ b/components/progress-bar.tsx
+@@ -1,5 +1,6 @@
+ // The Clarity progress bar (docs/design/components.css). The one file allowed a style prop, and it
+-// sets only --value (rules/nextjs.md rule 33). Used by the player's seek bar.
++// sets only --value (rules/nextjs.md rule 33). Used by the player's seek bar and the drop area's
++// reading bar.
+ import type { CSSProperties } from "react";
+ 
+ /** value: 0 to 100. */
+diff --git a/lib/documents/read-document.ts b/lib/documents/read-document.ts
+new file mode 100644
+index 0000000..726c991
+--- /dev/null
++++ b/lib/documents/read-document.ts
+@@ -0,0 +1,75 @@
++// Reads a dropped or chosen document in the browser (REQ-2). The file never leaves the device: only
++// its text goes into the notes box (REQ-13 AC1, rule 5). This story reads .txt and .md; .docx and
++// .pdf come with STR-9.
++
++import { DOCUMENT_MAX_BYTES } from "@/lib/shared/limits";
++import { MESSAGES } from "@/lib/shared/messages";
++
++/** Extensions read as plain UTF-8 text. */
++const TEXT_TYPES = ["txt", "md"];
++
++/** For the file picker's accept attribute. */
++export const DOCUMENT_ACCEPT = TEXT_TYPES.map((ext) => `.${ext}`).join(",");
++
++export type DocumentProblem = { code: "file_type"; ext: string } | { code: "file_too_big" } | { code: "file_no_text" };
++
++export type ReadOutcome = { text: string } | { problem: DocumentProblem };
++
++/** The extension after the last dot, in lower case; "" when there is none. */
++function extension(name: string): string {
++  const dot = name.lastIndexOf(".");
++  return dot < 0 ? "" : name.slice(dot + 1).toLowerCase();
++}
++
++/** Type, then size (REQ-2 AC2, AC4, AC5). Null when the file may be read. */
++export function checkDocument(file: { name: string; size: number }): DocumentProblem | null {
++  const ext = extension(file.name);
++  if (!TEXT_TYPES.includes(ext)) return { code: "file_type", ext };
++  if (file.size > DOCUMENT_MAX_BYTES) return { code: "file_too_big" };
++  return null;
++}
++
++export function documentMessage(problem: DocumentProblem): string {
++  switch (problem.code) {
++    case "file_type":
++      return MESSAGES.fileType(problem.ext);
++    case "file_too_big":
++      return MESSAGES.fileTooBig;
++    case "file_no_text":
++      return MESSAGES.fileNoText;
++  }
++}
++
++/**
++ * The file's text, with line endings as the text box shows them (\n), so the counter counts what is
++ * seen. onProgress gets the share read so far, 0 to 1, for the reading bar (REQ-2 AC8).
++ */
++export async function readDocument(file: File, onProgress?: (fraction: number) => void): Promise<ReadOutcome> {
++  const problem = checkDocument(file);
++  if (problem) return { problem };
++
++  const decoder = new TextDecoder("utf-8");
++  const reader = file.stream().getReader();
++  let text = "";
++  let read = 0;
++  for (;;) {
++    const chunk = await reader.read();
++    if (chunk.done) break;
++    read += chunk.value.byteLength;
++    text += decoder.decode(chunk.value, { stream: true });
++    onProgress?.(file.size > 0 ? Math.min(1, read / file.size) : 1);
++  }
++  text += decoder.decode();
++  onProgress?.(1);
++
++  text = text.replace(/\r\n?/g, "\n");
++  if (text.trim() === "") return { problem: { code: "file_no_text" } };
++  return { text };
++}
++
++/** "3 KB" under 1 MB, otherwise "2.4 MB" (docs/mockup.html#maker-make-file). */
++export function formatFileSize(bytes: number): string {
++  const mb = bytes / (1024 * 1024);
++  if (mb < 1) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
++  return `${Number(mb.toFixed(1))} MB`;
++}
+diff --git a/lib/shared/limits.ts b/lib/shared/limits.ts
+index 2cb564b..dee5d77 100644
+--- a/lib/shared/limits.ts
++++ b/lib/shared/limits.ts
+@@ -2,3 +2,6 @@
+ 
+ export const NOTES_MIN_CHARS = 200;
+ export const NOTES_MAX_CHARS = 100_000;
++
++/** The largest document the drop area reads: 10 MB (REQ-2 AC2, AC5). */
++export const DOCUMENT_MAX_BYTES = 10 * 1024 * 1024;
+diff --git a/lib/shared/messages.ts b/lib/shared/messages.ts
+index ce30e04..5391e63 100644
+--- a/lib/shared/messages.ts
++++ b/lib/shared/messages.ts
+@@ -27,6 +27,10 @@ export const MESSAGES = {
+   linkCopied: "Link copied",
+   // REQ-9 AC2: the field shown when the browser blocks copying
+   copyBlocked: "Copy this link to share your song.",
++  // REQ-2 AC4–AC6: a dropped document that can't be read
++  fileType: (ext: string) => `We can't read .${ext} files. Use a .txt, .md, .docx or .pdf file.`,
++  fileTooBig: "That file is over 10 MB. Try a smaller file, or paste the text instead.",
++  fileNoText: "We couldn't find any text in that file. If it's a scan, paste the text instead.",
+ } as const;
+ 
+ export function notesMessage(problem: NotesProblem): string {
+diff --git a/tests/e2e/drop-document.spec.ts b/tests/e2e/drop-document.spec.ts
+new file mode 100644
+index 0000000..aa8bd58
+--- /dev/null
++++ b/tests/e2e/drop-document.spec.ts
+@@ -0,0 +1,282 @@
++import { readFileSync } from "node:fs";
++import { resolve } from "node:path";
++import { expect, test, type Page } from "@playwright/test";
++
++// STR-8: drop or choose a .txt or .md document on the make page (REQ-2, REQ-1, REQ-11 AC3, REQ-12,
++// REQ-13 AC1). docs/mockup.html#maker-make-file, #maker-make-reading and #maker-file-error.
++// Runs at 1280 and 390 (playwright.config.ts).
++
++// Playwright runs from the project root (playwright.config.ts).
++const fixturePath = (name: string) => resolve("tests/fixtures", name);
++const fixtureText = (name: string) => readFileSync(fixturePath(name), "utf8").replace(/\r\n?/g, "\n");
++const fixtureBase64 = (name: string) => readFileSync(fixturePath(name)).toString("base64");
++
++const MB = 1024 * 1024;
++const TYPE_PNG = "We can't read .png files. Use a .txt, .md, .docx or .pdf file.";
++const TOO_BIG = "That file is over 10 MB. Try a smaller file, or paste the text instead.";
++const NO_TEXT = "We couldn't find any text in that file. If it's a scan, paste the text instead.";
++const TOO_SHORT_150 = "Add a bit more — we need at least 200 characters to find the takeaways. You have 150.";
++const MAKE_FAILED = "We couldn't make your song this time. Your notes are still here — try again.";
++const TYPED = "Notes typed before the drop. They stay when a file can't be read.";
++
++const notes = (page: Page) => page.getByRole("textbox", { name: "Your notes" });
++const counter = (page: Page) => page.locator(".counter");
++const dropArea = (page: Page) => page.locator(".drop");
++const chooseFile = (page: Page) => page.getByRole("button", { name: "Choose file" });
++const removeButton = (page: Page) => dropArea(page).getByRole("button", { name: "Remove" });
++const fileError = (page: Page) => page.locator('.field-error[role="alert"]');
++const makeButton = (page: Page) => page.getByRole("button", { name: "Make my song" });
++const tile = (page: Page, name: string) => page.locator("label.genre", { hasText: name });
++
++type DropFile = { name: string; base64?: string; size?: number; fill?: number };
++
++/** Drops files on the drop area as a browser does: dragenter, dragover, then drop. */
++async function dropFiles(page: Page, files: DropFile[]) {
++  const dataTransfer = await page.evaluateHandle((list: DropFile[]) => {
++    const dt = new DataTransfer();
++    for (const f of list) {
++      const bytes = f.base64
++        ? Uint8Array.from(atob(f.base64), (c) => c.charCodeAt(0))
++        : new Uint8Array(f.size ?? 0).fill(f.fill ?? 97);
++      dt.items.add(new File([bytes], f.name));
++    }
++    return dt;
++  }, files);
++  for (const type of ["dragenter", "dragover", "drop"]) await dropArea(page).dispatchEvent(type, { dataTransfer });
++}
++
++const dropFixture = (page: Page, name: string) => dropFiles(page, [{ name, base64: fixtureBase64(name) }]);
++
++async function chooseFixture(page: Page, name: string) {
++  const chooser = page.waitForEvent("filechooser");
++  await chooseFile(page).click();
++  await (await chooser).setFiles(fixturePath(name));
++}
++
++/** The drop area shows the file's name and Remove; the text box holds its text; the counter counts it. */
++async function expectFileAdded(page: Page, name: string, text: string) {
++  await expect(dropArea(page)).toContainText(name);
++  await expect(removeButton(page)).toBeVisible();
++  await expect(notes(page)).toHaveValue(text);
++  await expect(counter(page)).toHaveText(`${Array.from(text).length.toLocaleString("en-US")} / 100,000`);
++}
++
++/** A file that can't be read: its message, the text box as it was, no file name. */
++async function expectRefused(page: Page, message: string) {
++  await expect(fileError(page)).toHaveText(message);
++  await expect(notes(page)).toHaveValue(TYPED);
++  await expect(removeButton(page)).toHaveCount(0);
++  await expect(dropArea(page)).toContainText("Drop a document");
++}
++
++test.beforeEach(async ({ page }) => {
++  // Turns on Playwright's file-chooser interception before any press, so a picker opened by a key
++  // press right after waitForEvent is never missed.
++  page.on("filechooser", () => {});
++  await page.goto("/");
++  await expect(dropArea(page)).toContainText("Drop a document");
++});
++
++test("the drop area is shown as in the mockup", async ({ page }) => {
++  await expect(dropArea(page)).toContainText(".txt, .md, .docx or .pdf, up to 10 MB");
++  await expect(chooseFile(page)).toBeVisible();
++});
++
++test("drop a 3 KB .md file: its text in the box, its name and Remove shown, the counter updated", async ({ page }) => {
++  await notes(page).fill(TYPED);
++  await dropFixture(page, "notes-3kb.md");
++  await expectFileAdded(page, "notes-3kb.md", fixtureText("notes-3kb.md"));
++  await expect(dropArea(page)).toContainText("3 KB");
++});
++
++test("Choose file with the same file: the same result as dropping", async ({ page }) => {
++  await notes(page).fill(TYPED);
++  await chooseFixture(page, "notes-3kb.md");
++  await expectFileAdded(page, "notes-3kb.md", fixtureText("notes-3kb.md"));
++});
++
++test("Remove clears the file name and the text box", async ({ page }) => {
++  await dropFixture(page, "notes-3kb.md");
++  await expect(removeButton(page)).toBeVisible();
++  await removeButton(page).click();
++  await expect(dropArea(page)).not.toContainText("notes-3kb.md");
++  await expect(dropArea(page)).toContainText("Drop a document");
++  await expect(notes(page)).toHaveValue("");
++  await expect(counter(page)).toHaveText("0 / 100,000");
++  // Focus lands on Choose file, so a keyboard user is not dropped to the top of the page.
++  await expect(chooseFile(page)).toBeFocused();
++});
++
++test("drop a .png: the .png message, the text box unchanged", async ({ page }) => {
++  await notes(page).fill(TYPED);
++  await dropFixture(page, "picture.png");
++  await expectRefused(page, TYPE_PNG);
++});
++
++test("drop an 11 MB .txt: the 10 MB message, the text box unchanged", async ({ page }) => {
++  await notes(page).fill(TYPED);
++  await dropFiles(page, [{ name: "huge.txt", size: 11 * MB }]);
++  await expectRefused(page, TOO_BIG);
++});
++
++test("drop an empty .txt: the no-text message, the text box unchanged", async ({ page }) => {
++  await notes(page).fill(TYPED);
++  await dropFiles(page, [{ name: "empty.txt", size: 0 }]);
++  await expectRefused(page, NO_TEXT);
++});
++
++test("drop a whitespace-only .txt: the no-text message, the text box unchanged", async ({ page }) => {
++  await notes(page).fill(TYPED);
++  await dropFixture(page, "blank.txt");
++  await expectRefused(page, NO_TEXT);
++});
++
++test("a refused file keeps an earlier file's name and text", async ({ page }) => {
++  await dropFixture(page, "notes-3kb.md");
++  await expect(removeButton(page)).toBeVisible();
++  await dropFixture(page, "picture.png");
++  await expect(fileError(page)).toHaveText(TYPE_PNG);
++  await expectFileAdded(page, "notes-3kb.md", fixtureText("notes-3kb.md"));
++});
++
++test("a good file after a refused one clears the message", async ({ page }) => {
++  await dropFixture(page, "picture.png");
++  await expect(fileError(page)).toHaveText(TYPE_PNG);
++  await dropFixture(page, "notes-3kb.md");
++  await expectFileAdded(page, "notes-3kb.md", fixtureText("notes-3kb.md"));
++  await expect(fileError(page)).toHaveCount(0);
++});
++
++test("a .txt of 150 characters, then Make my song: the REQ-1 AC3 message with 'You have 150.'", async ({ page }) => {
++  await dropFixture(page, "notes-150.txt");
++  await expectFileAdded(page, "notes-150.txt", fixtureText("notes-150.txt"));
++  await tile(page, "Pop").click();
++  await makeButton(page).click();
++  await expect(page.locator(".field-error").filter({ hasText: "Add a bit more" })).toHaveText(TOO_SHORT_150);
++  await expect(page).toHaveURL(/\/$/);
++});
++
++test("a file exactly 10 MB is accepted", async ({ page }) => {
++  await notes(page).fill(TYPED);
++  await dropFiles(page, [{ name: "ten.txt", size: 10 * MB }]);
++  await expect(removeButton(page)).toBeVisible({ timeout: 30_000 });
++  await expect(dropArea(page)).toContainText("ten.txt");
++  await expect(fileError(page)).toHaveCount(0);
++  expect(await notes(page).evaluate((el: HTMLTextAreaElement) => el.value.length)).toBe(10 * MB);
++  await expect(counter(page)).toHaveText("10,485,760 / 100,000");
++});
++
++test("while a file is read: 'Reading {name}…' and Make my song disabled", async ({ page }) => {
++  // Hold every file read until the test lets it go.
++  await page.addInitScript(() => {
++    const w = window as unknown as { releaseRead: () => void };
++    const gate = new Promise<void>((resolve) => (w.releaseRead = resolve));
++    const stream = Blob.prototype.stream;
++    Blob.prototype.stream = function (this: Blob) {
++      const reader = stream.call(this).getReader();
++      return new ReadableStream<Uint8Array<ArrayBuffer>>({
++        async pull(controller) {
++          await gate;
++          const chunk = await reader.read();
++          if (chunk.done) controller.close();
++          else controller.enqueue(chunk.value);
++        },
++      });
++    };
++  });
++  await page.goto("/");
++  await dropFixture(page, "notes-3kb.md");
++  await expect(dropArea(page)).toContainText("Reading notes-3kb.md…");
++  await expect(makeButton(page)).toBeDisabled();
++  await expect(chooseFile(page)).toHaveCount(0);
++  await page.evaluate(() => (window as unknown as { releaseRead: () => void }).releaseRead());
++  await expectFileAdded(page, "notes-3kb.md", fixtureText("notes-3kb.md"));
++  await expect(makeButton(page)).toBeEnabled();
++});
++
++test("a server error after making from a file: the file name and text still shown (REQ-11 AC3)", async ({ page }) => {
++  await page.route("**/api/songs", (route) =>
++    route.request().method() === "POST"
++      ? route.fulfill({ status: 500, contentType: "application/json", body: '{"error":{"code":"internal"}}' })
++      : route.continue(),
++  );
++  await dropFixture(page, "notes-3kb.md");
++  await expect(removeButton(page)).toBeVisible();
++  await tile(page, "Rock").click();
++  await makeButton(page).click();
++  await expect(page.locator('.alert[role="alert"]')).toContainText(MAKE_FAILED);
++  await expectFileAdded(page, "notes-3kb.md", fixtureText("notes-3kb.md"));
++  await expect(page.getByRole("radio", { name: "Rock", exact: true })).toBeChecked();
++});
++
++test("making from a file sends only the notes text and genre: no multipart, no file upload (REQ-13 AC1)", async ({
++  page,
++}) => {
++  const sent: { url: string; method: string; type: string; body: string }[] = [];
++  page.on("request", (req) => {
++    const body = req.postData();
++    if (req.method() !== "GET" || body)
++      sent.push({ url: req.url(), method: req.method(), type: req.headers()["content-type"] ?? "", body: body ?? "" });
++  });
++  await chooseFixture(page, "notes-3kb.md");
++  await expect(removeButton(page)).toBeVisible();
++  // Reading the file sends nothing.
++  expect(sent).toEqual([]);
++  await tile(page, "Country").click();
++  await makeButton(page).click();
++  await expect(page).toHaveURL(/\/s\/[A-Za-z0-9]{10}$/, { timeout: 30_000 });
++
++  expect(sent.length).toBeGreaterThan(0);
++  for (const req of sent) {
++    expect(req.type).not.toContain("multipart");
++    expect(req.body).not.toContain("notes-3kb.md");
++  }
++  const posts = sent.filter((r) => r.method === "POST" && new URL(r.url).pathname === "/api/songs");
++  expect(posts).toHaveLength(1);
++  expect(posts[0].type).toBe("application/json");
++  const body = JSON.parse(posts[0].body);
++  expect(Object.keys(body).sort()).toEqual(["genre", "notes"]);
++  expect(body).toEqual({ notes: fixtureText("notes-3kb.md"), genre: "country" });
++});
++
++test("the drop area by keyboard and touch: Choose file reachable and 44 px", async ({ page }, testInfo) => {
++  // Keyboard: Choose file is the tab stop just before the notes, and Enter opens the file picker.
++  await notes(page).focus();
++  await page.keyboard.press("Shift+Tab");
++  await expect(chooseFile(page)).toBeFocused();
++  const byKey = page.waitForEvent("filechooser");
++  await page.keyboard.press("Enter");
++  await (await byKey).setFiles(fixturePath("notes-3kb.md"));
++  await expect(removeButton(page)).toBeVisible();
++
++  // Remove is reachable and 44 px too.
++  const removeBox = await removeButton(page).boundingBox();
++  expect(removeBox && removeBox.height >= 44 && removeBox.width >= 44).toBe(true);
++  await removeButton(page).focus();
++  await page.keyboard.press("Enter");
++  await expect(notes(page)).toHaveValue("");
++
++  const box = await chooseFile(page).boundingBox();
++  expect(box && box.height >= 44 && box.width >= 44).toBe(true);
++  // Nothing in the drop area is cut off.
++  const area = await dropArea(page).boundingBox();
++  const width = page.viewportSize()?.width ?? 0;
++  expect(area && area.x >= 0 && area.x + area.width <= width).toBe(true);
++
++  if (testInfo.project.use.hasTouch) {
++    const byTap = page.waitForEvent("filechooser");
++    await chooseFile(page).tap();
++    await (await byTap).setFiles(fixturePath("notes-3kb.md"));
++    await expect(removeButton(page)).toBeVisible();
++  }
++});
++
++test("a long file name wraps inside the drop area at every width", async ({ page }) => {
++  const name = "Q1 Launch Sync — Full Meeting Notes and Action Items (Marcus O'Donnell-Whitfield).md";
++  await dropFiles(page, [{ name, base64: fixtureBase64("notes-3kb.md") }]);
++  await expect(dropArea(page)).toContainText(name);
++  const width = page.viewportSize()?.width ?? 0;
++  const area = await dropArea(page).boundingBox();
++  expect(area && area.x + area.width <= width).toBe(true);
++  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
++});
+diff --git a/tests/fixtures/blank.txt b/tests/fixtures/blank.txt
+new file mode 100644
+index 0000000..6a1f002
+--- /dev/null
++++ b/tests/fixtures/blank.txt
+@@ -0,0 +1,3 @@
++   
++	  
++ 
+diff --git a/tests/fixtures/notes-150.txt b/tests/fixtures/notes-150.txt
+new file mode 100644
+index 0000000..c814ce8
+--- /dev/null
++++ b/tests/fixtures/notes-150.txt
+@@ -0,0 +1 @@
++Standup: ship the thing Friday. Jo is out Tuesday. The coffee machine is broken again. Dev will fix the build. Priya reviews the copy before lunch.!!!
+\ No newline at end of file
+diff --git a/tests/fixtures/notes-3kb.md b/tests/fixtures/notes-3kb.md
+new file mode 100644
+index 0000000..5f244c4
+--- /dev/null
++++ b/tests/fixtures/notes-3kb.md
+@@ -0,0 +1,89 @@
++# Q1 launch sync — Dec 14
++
++Attendees: Priya Raghunathan, Marcus O'Donnell-Whitfield, Jo Kim, Dev (joined late)
++
++## Topic 1
++
++- Payments retries are still flaky; QA wants two more weeks before real cards go through.
++- Follow-up 1: Support asked again for a shared inbox, and it must be ready before launch day.
++
++## Topic 2
++
++- The beta launch moves to **Feb 3** so QA can finish the payments fixes first.
++- Follow-up 2: Dark mode is cut from this release. Marcus is sad but agrees.
++
++## Topic 3
++
++- Priya owns the onboarding checklist; the first draft is due Friday.
++- Follow-up 3: Jo will write the launch announcement once the beta date is confirmed.
++
++## Topic 4
++
++- Support asked again for a shared inbox, and it must be ready before launch day.
++- Follow-up 4: Dev will check the error budget for the payments service and report back on Monday.
++
++## Topic 5
++
++- Dark mode is cut from this release. Marcus is sad but agrees.
++- Follow-up 5: Next sync is Tuesday at 10 AM, same link.
++
++## Topic 6
++
++- Jo will write the launch announcement once the beta date is confirmed.
++- Follow-up 6: Payments retries are still flaky; QA wants two more weeks before real cards go through.
++
++## Topic 7
++
++- Dev will check the error budget for the payments service and report back on Monday.
++- Follow-up 7: The beta launch moves to **Feb 3** so QA can finish the payments fixes first.
++
++## Topic 8
++
++- Next sync is Tuesday at 10 AM, same link.
++- Follow-up 8: Priya owns the onboarding checklist; the first draft is due Friday.
++
++## Topic 9
++
++- Payments retries are still flaky; QA wants two more weeks before real cards go through.
++- Follow-up 9: Support asked again for a shared inbox, and it must be ready before launch day.
++
++## Topic 10
++
++- The beta launch moves to **Feb 3** so QA can finish the payments fixes first.
++- Follow-up 10: Dark mode is cut from this release. Marcus is sad but agrees.
++
++## Topic 11
++
++- Priya owns the onboarding checklist; the first draft is due Friday.
++- Follow-up 11: Jo will write the launch announcement once the beta date is confirmed.
++
++## Topic 12
++
++- Support asked again for a shared inbox, and it must be ready before launch day.
++- Follow-up 12: Dev will check the error budget for the payments service and report back on Monday.
++
++## Topic 13
++
++- Dark mode is cut from this release. Marcus is sad but agrees.
++- Follow-up 13: Next sync is Tuesday at 10 AM, same link.
++
++## Topic 14
++
++- Jo will write the launch announcement once the beta date is confirmed.
++- Follow-up 14: Payments retries are still flaky; QA wants two more weeks before real cards go through.
++
++## Topic 15
++
++- Dev will check the error budget for the payments service and report back on Monday.
++- Follow-up 15: The beta launch moves to **Feb 3** so QA can finish the payments fixes first.
++
++## Topic 16
++
++- Next sync is Tuesday at 10 AM, same link.
++- Follow-up 16: Priya owns the onboarding checklist; the first draft is due Friday.
++
++## Topic 17
++
++- Payments retries are still flaky; QA wants two more weeks before real cards go through.
++- Follow-up 17: Support asked again for a shared inbox, and it must be ready before launch day.
++
+diff --git a/tests/fixtures/picture.png b/tests/fixtures/picture.png
+new file mode 100644
+index 0000000..08cd6f2
+--- /dev/null
++++ b/tests/fixtures/picture.png
+@@ -0,0 +1,3 @@
++�PNG
++
++   IHDR         ĉ   IDATx�cd��P ��Z4}k    IEND�B`�
+\ No newline at end of file
+diff --git a/tests/unit/documents.test.ts b/tests/unit/documents.test.ts
+new file mode 100644
+index 0000000..fc50935
+--- /dev/null
++++ b/tests/unit/documents.test.ts
+@@ -0,0 +1,122 @@
++import { readFileSync } from "node:fs";
++import { describe, expect, it } from "vitest";
++
++import { checkDocument, documentMessage, formatFileSize, readDocument } from "../../lib/documents/read-document";
++import { DOCUMENT_MAX_BYTES } from "../../lib/shared/limits";
++import { MESSAGES } from "../../lib/shared/messages";
++
++// STR-8: reading a dropped .txt or .md file in the browser (REQ-2). docs/mockup.html#maker-make-file
++// and #maker-file-error. The messages are word for word from docs/prd.md REQ-2 AC4–AC6 (rule 28).
++
++const fixture = (name: string) => readFileSync(new URL(`../fixtures/${name}`, import.meta.url));
++const file = (name: string, content: BlobPart[] | Uint8Array<ArrayBuffer>) =>
++  new File(content instanceof Uint8Array ? [content] : content, name);
++
++describe("document messages (REQ-2 AC4–AC6)", () => {
++  it("another type names its extension", () => {
++    expect(MESSAGES.fileType("png")).toBe("We can't read .png files. Use a .txt, .md, .docx or .pdf file.");
++  });
++
++  it("over 10 MB", () => {
++    expect(MESSAGES.fileTooBig).toBe("That file is over 10 MB. Try a smaller file, or paste the text instead.");
++  });
++
++  it("no text", () => {
++    expect(MESSAGES.fileNoText).toBe("We couldn't find any text in that file. If it's a scan, paste the text instead.");
++  });
++
++  it("each problem maps to its message", () => {
++    expect(documentMessage({ code: "file_type", ext: "pages" })).toBe(
++      "We can't read .pages files. Use a .txt, .md, .docx or .pdf file.",
++    );
++    expect(documentMessage({ code: "file_too_big" })).toBe(MESSAGES.fileTooBig);
++    expect(documentMessage({ code: "file_no_text" })).toBe(MESSAGES.fileNoText);
++  });
++});
++
++describe("checkDocument: type and size before reading (REQ-2 AC2, AC4, AC5)", () => {
++  it("the limit is 10 MB", () => {
++    expect(DOCUMENT_MAX_BYTES).toBe(10 * 1024 * 1024);
++  });
++
++  it("accepts .txt and .md, in any case", () => {
++    expect(checkDocument({ name: "notes.txt", size: 3000 })).toBeNull();
++    expect(checkDocument({ name: "notes.md", size: 3000 })).toBeNull();
++    expect(checkDocument({ name: "NOTES.TXT", size: 3000 })).toBeNull();
++    expect(checkDocument({ name: "Q1 sync. Final.Md", size: 3000 })).toBeNull();
++  });
++
++  it("refuses another type, naming its extension in lower case", () => {
++    expect(checkDocument({ name: "picture.png", size: 100 })).toEqual({ code: "file_type", ext: "png" });
++    expect(checkDocument({ name: "Notes.PAGES", size: 100 })).toEqual({ code: "file_type", ext: "pages" });
++  });
++
++  it("a file exactly 10 MB is accepted", () => {
++    expect(checkDocument({ name: "big.txt", size: DOCUMENT_MAX_BYTES })).toBeNull();
++  });
++
++  it("one byte over 10 MB, or 11 MB, is too big", () => {
++    expect(checkDocument({ name: "big.txt", size: DOCUMENT_MAX_BYTES + 1 })).toEqual({ code: "file_too_big" });
++    expect(checkDocument({ name: "big.txt", size: 11 * 1024 * 1024 })).toEqual({ code: "file_too_big" });
++  });
++
++  it("the type is checked before the size", () => {
++    expect(checkDocument({ name: "huge.png", size: 11 * 1024 * 1024 })).toEqual({ code: "file_type", ext: "png" });
++  });
++});
++
++describe("readDocument (REQ-2 AC3, AC6)", () => {
++  it("a 3 KB .md gives its text", async () => {
++    const bytes = fixture("notes-3kb.md");
++    const result = await readDocument(file("notes-3kb.md", new Uint8Array(bytes)));
++    expect(result).toEqual({ text: bytes.toString("utf8").replace(/\r\n?/g, "\n") });
++  });
++
++  it("a .txt gives its text", async () => {
++    const result = await readDocument(file("notes-150.txt", new Uint8Array(fixture("notes-150.txt"))));
++    expect("text" in result && result.text.length).toBe(150);
++  });
++
++  it("reads UTF-8, keeping accents, dashes and emoji", async () => {
++    expect(await readDocument(file("a.txt", ["Café — launch 🚀"]))).toEqual({ text: "Café — launch 🚀" });
++  });
++
++  it("line endings become \\n, as the text box shows them, and a byte-order mark is dropped", async () => {
++    const bom = new Uint8Array([0xef, 0xbb, 0xbf]);
++    expect(await readDocument(file("a.txt", [bom, "one\r\ntwo\rthree\n"]))).toEqual({ text: "one\ntwo\nthree\n" });
++  });
++
++  it("an empty file has no text", async () => {
++    expect(await readDocument(file("empty.txt", []))).toEqual({ problem: { code: "file_no_text" } });
++  });
++
++  it("a whitespace-only file has no text", async () => {
++    const result = await readDocument(file("blank.txt", new Uint8Array(fixture("blank.txt"))));
++    expect(result).toEqual({ problem: { code: "file_no_text" } });
++  });
++
++  it("checks the type and size before reading", async () => {
++    expect(await readDocument(file("picture.png", new Uint8Array(fixture("picture.png"))))).toEqual({
++      problem: { code: "file_type", ext: "png" },
++    });
++    const big = { name: "big.txt", size: DOCUMENT_MAX_BYTES + 1, stream: () => new ReadableStream() } as unknown as File;
++    expect(await readDocument(big)).toEqual({ problem: { code: "file_too_big" } });
++  });
++
++  it("reports progress from 0 to 1 as it reads", async () => {
++    const seen: number[] = [];
++    await readDocument(file("a.txt", ["x".repeat(200_000)]), (fraction) => seen.push(fraction));
++    expect(seen.length).toBeGreaterThan(0);
++    expect(seen.at(-1)).toBe(1);
++    expect(seen.every((f, i) => f >= 0 && f <= 1 && (i === 0 || f >= seen[i - 1]))).toBe(true);
++  });
++});
++
++describe("formatFileSize (docs/mockup.html#maker-make-file)", () => {
++  it("shows KB under 1 MB and MB with one decimal above", () => {
++    expect(formatFileSize(3100)).toBe("3 KB");
++    expect(formatFileSize(200)).toBe("1 KB");
++    expect(formatFileSize(2.4 * 1024 * 1024)).toBe("2.4 MB");
++    expect(formatFileSize(10 * 1024 * 1024)).toBe("10 MB");
++  });
++});
