@@ -21,7 +21,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "1.21.0",
     "@elevenlabs/elevenlabs-js": "2.82.0",
-    "@vercel/blob": "2.9.0",
+    "@vercel/blob": "3.0.0",
     "drizzle-orm": "0.45.4",
     "next": "16.5.1",
     "obscenity": "0.4.6",
